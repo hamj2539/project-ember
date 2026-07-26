@@ -34,6 +34,7 @@ export interface GameSaveData {
       currentRegionId: string;
       random: SeededRandomState;
       gatheredResourceIds?: string[];
+      defeatedThreatIds?: string[];
     };
     mira: MiraState | null;
     campStorage?: InventoryStack[];
@@ -293,6 +294,11 @@ export function validateGameSaveData(value: unknown): GameSaveData {
       (save.run.world.gatheredResourceIds !== undefined &&
         (!Array.isArray(save.run.world.gatheredResourceIds) ||
           !save.run.world.gatheredResourceIds.every(
+            (id) => typeof id === "string",
+          ))) ||
+      (save.run.world.defeatedThreatIds !== undefined &&
+        (!Array.isArray(save.run.world.defeatedThreatIds) ||
+          !save.run.world.defeatedThreatIds.every(
             (id) => typeof id === "string",
           ))) ||
       (save.run.campStorage !== undefined &&

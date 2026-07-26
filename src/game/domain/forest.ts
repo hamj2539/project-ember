@@ -3,6 +3,7 @@ import type { RandomSource } from "../infrastructure/seededRandom";
 import type { GridCoordinate } from "./grid";
 import { isGridCoordinateInBounds } from "./grid";
 import type { ResourceNode } from "./resources";
+import type { EnemyId } from "./tacticalCombat";
 
 export type ForestPoiId =
   | "poi.abandoned_camp"
@@ -23,6 +24,13 @@ export interface ForestRegion {
   blockedTiles: GridCoordinate[];
   resources: ResourceNode[];
   pois: ForestPoi[];
+  threats: ForestThreat[];
+}
+
+export interface ForestThreat {
+  id: string;
+  enemyId: Extract<EnemyId, "enemy.wolf" | "enemy.spider">;
+  coordinate: GridCoordinate;
 }
 
 const POI_IDS: readonly ForestPoiId[] = [
@@ -47,6 +55,16 @@ export class SeededForestGenerator {
     );
     const pois = POI_IDS.map((id) => ({
       id,
+      coordinate: { ...open.shift()! },
+    }));
+    const threats: ForestThreat[] = [
+      "enemy.wolf",
+      "enemy.wolf",
+      "enemy.spider",
+      "enemy.spider",
+    ].map((enemyId, index) => ({
+      id: `threat.${enemyId.replace("enemy.", "")}.${index + 1}`,
+      enemyId: enemyId as ForestThreat["enemyId"],
       coordinate: { ...open.shift()! },
     }));
 
@@ -109,6 +127,7 @@ export class SeededForestGenerator {
       blockedTiles,
       resources,
       pois,
+      threats,
     };
   }
 

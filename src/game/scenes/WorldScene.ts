@@ -22,7 +22,11 @@ import {
   ContextInteractionController,
   type ContextView,
 } from "../application/ContextInteractionController";
-import { isSameCoordinate, type ResourceKind } from "../domain/resources";
+import {
+  isSameCoordinate,
+  manhattanDistance,
+  type ResourceKind,
+} from "../domain/resources";
 import { Inventory } from "../domain/inventory";
 import { itemRegistry } from "../data/itemRegistry";
 import { GameClock, formatCalendarTime } from "../domain/gameClock";
@@ -31,6 +35,7 @@ import {
   nourishmentStatusLabel,
 } from "../domain/survival";
 import type { CombatResult } from "../domain/tacticalCombat";
+import type { EnemyId } from "../domain/tacticalCombat";
 import {
   SeededForestGenerator,
   isForestWalkable,
@@ -52,6 +57,7 @@ import {
   type RelicId,
 } from "../domain/relics";
 import { AudioFeedback } from "../infrastructure/audioFeedback";
+import { weatherAt } from "../domain/weather";
 import { SaveCoordinator } from "../application/SaveCoordinator";
 import {
   IndexedDbSaveStorage,
@@ -88,6 +94,11 @@ export class WorldScene extends Phaser.Scene {
   private cancelButton?: Phaser.GameObjects.Rectangle;
   private cancelLabel?: Phaser.GameObjects.Text;
   private readonly resourceMarkers = new Map<string, Phaser.GameObjects.Arc>();
+  private readonly threatMarkers = new Map<string, Phaser.GameObjects.Arc>();
+  private readonly poiMarkers = new Map<
+    ForestPoiId,
+    Array<Phaser.GameObjects.Rectangle | Phaser.GameObjects.Text>
+  >();
   private gatherRequestSequence = 0;
   private contextMode:
     | "none"
@@ -95,11 +106,13 @@ export class WorldScene extends Phaser.Scene {
     | "mira"
     | "cave"
     | "echo"
-    | "camp" = "none";
+    | "camp"
+    | "threat" = "none";
   private miraSelected = false;
   private caveSelected = false;
   private echoSelected = false;
   private campSelected = false;
+  private selectedThreatId?: string;
   private activeEcho?: NonNullable<GameSaveData["meta"]["echoes"]>[number];
   private echoMarker?: Array<
     Phaser.GameObjects.Rectangle | Phaser.GameObjects.Text
@@ -146,6 +159,7 @@ export class WorldScene extends Phaser.Scene {
   private buildTags: string[] = [];
   private keyEvents: string[] = [];
   private relicIds: RelicId[] = [];
+  private defeatedThreatIds: string[] = [];
   private equippedWeaponId: WeaponId = "item.sword";
   private subscriptionsBound = false;
   private combatReturnMessage: string | null = null;
@@ -164,6 +178,7 @@ export class WorldScene extends Phaser.Scene {
     dungeonResult?: DungeonResult;
     dungeonLoot?: readonly ItemAmount[];
     dungeonRelicIds?: readonly string[];
+    forestThreatId?: string;
     startingInventory?: readonly ItemAmount[];
     persistedMeta?: GameSaveData["meta"];
     restoredState?: GameSaveData;
@@ -200,6 +215,9 @@ export class WorldScene extends Phaser.Scene {
             id === "relic.ancient_compass" ||
             id === "relic.ember_keeper",
         );
+        this.defeatedThreatIds = [
+          ...(run.world.defeatedThreatIds ?? []),
+        ];
         this.equippedWeaponId =
           run.player.equippedWeaponId ??
           (this.inventory.quantity("item.bow") > 0 &&
@@ -262,6 +280,15 @@ export class WorldScene extends Phaser.Scene {
       ) {
         this.unlockRelic("relic.venomous_heart");
       }
+      if (
+        data.combatResult.outcome === "victory" &&
+        data.forestThreatId !== undefined &&
+        !this.defeatedThreatIds.includes(data.forestThreatId)
+      ) {
+        this.defeatedThreatIds.push(data.forestThreatId);
+        this.threatMarkers.get(data.forestThreatId)?.setVisible(false);
+        this.keyEvents.push(`defeated_${data.forestThreatId}`);
+      }
       this.queueSave("combat-end");
     }
     this.combatReturnMessage =
@@ -276,6 +303,8 @@ export class WorldScene extends Phaser.Scene {
 
   create(): void {
     this.resourceMarkers.clear();
+    this.threatMarkers.clear();
+    this.poiMarkers.clear();
     this.echoMarker = undefined;
     this.closeOverlay();
     const worldLayer = this.add.layer();
@@ -376,11 +405,28 @@ export class WorldScene extends Phaser.Scene {
         this.dispatchMoveCommand(coordinate, false);
         return;
       }
+      const threat = FOREST.threats.find(
+        (candidate) =>
+          isSameCoordinate(candidate.coordinate, coordinate) &&
+          !this.defeatedThreatIds.includes(candidate.id),
+      );
+      if (threat !== undefined) {
+        this.interactionController.cancelSelection();
+        this.contextMode = "threat";
+        this.selectedThreatId = threat.id;
+        this.contextLabel?.setText(
+          `${threat.enemyId.replace("enemy.", "").toUpperCase()} ขวางทาง\nกำลังเข้าใกล้อย่างระวัง`,
+        );
+        this.setContextControls("เริ่มต่อสู้", false);
+        this.dispatchMoveCommand(coordinate, false);
+        return;
+      }
       const context = this.interactionController.selectAt(
         coordinate,
         this.worldController.playerPosition,
       );
       if (context !== null) {
+        this.selectedThreatId = undefined;
         this.contextMode = "gather";
         this.miraSelected = false;
         this.caveSelected = false;
@@ -389,6 +435,7 @@ export class WorldScene extends Phaser.Scene {
         this.updateContext(context);
         this.dispatchMoveCommand(coordinate, false);
       } else {
+        this.selectedThreatId = undefined;
         this.contextMode = "none";
         this.miraSelected = false;
         this.caveSelected = false;
@@ -421,6 +468,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.combatReturnMessage !== null) {
       this.contextLabel?.setText(this.combatReturnMessage);
     }
+    this.revealNearbyPois();
   }
 
   private drawWorld(layer: Phaser.GameObjects.Layer): void {
@@ -503,6 +551,21 @@ export class WorldScene extends Phaser.Scene {
       this.resourceMarkers.set(resource.id, marker);
     }
 
+    for (const threat of FOREST.threats) {
+      if (this.defeatedThreatIds.includes(threat.id)) continue;
+      const center = gridToWorldCenter(threat.coordinate);
+      const marker = this.add
+        .circle(
+          center.x,
+          center.y,
+          18,
+          threat.enemyId === "enemy.wolf" ? 0x9a6a4d : 0x704a78,
+        )
+        .setStrokeStyle(4, 0xe9b8a4);
+      layer.add(marker);
+      this.threatMarkers.set(threat.id, marker);
+    }
+
     const poiStyles: Record<ForestPoiId, { color: number; label: string }> = {
       "poi.abandoned_camp": { color: 0xc18b50, label: "CAMP" },
       "poi.mira_event": { color: 0x5a9fa1, label: "MIRA" },
@@ -527,6 +590,10 @@ export class WorldScene extends Phaser.Scene {
         })
         .setOrigin(0.5);
       layer.add([marker, label]);
+      this.poiMarkers.set(poi.id, [marker, label]);
+      const visible = this.isPoiRevealed(poi.id, poi.coordinate);
+      marker.setVisible(visible);
+      label.setVisible(visible);
       if (poi.id === "poi.echo_site") {
         this.echoMarker = [marker, label];
       }
@@ -650,6 +717,7 @@ export class WorldScene extends Phaser.Scene {
         this.setContextControls(null, false);
       } else {
         this.contextMode = "none";
+        this.selectedThreatId = undefined;
         this.updateContext(this.interactionController.cancelSelection());
       }
     });
@@ -749,6 +817,7 @@ export class WorldScene extends Phaser.Scene {
         }
       },
       onComplete: () => {
+        this.revealNearbyPois();
         if (movement.status === "step") {
           this.animateNextStep();
         } else {
@@ -782,6 +851,16 @@ export class WorldScene extends Phaser.Scene {
               searched ? "เปิด CAMP" : "ค้นแคมป์",
               true,
             );
+            return;
+          }
+          if (this.selectedThreatId !== undefined) {
+            const threat = FOREST.threats.find(
+              (candidate) => candidate.id === this.selectedThreatId,
+            );
+            this.contextLabel?.setText(
+              `${threat?.enemyId.replace("enemy.", "").toUpperCase() ?? "ENEMY"} พร้อมโจมตี`,
+            );
+            this.setContextControls("เริ่มต่อสู้", true);
             return;
           }
           const view = this.interactionController.getView(movement.position);
@@ -881,6 +960,13 @@ export class WorldScene extends Phaser.Scene {
       this.setContextControls(null, false);
       return;
     }
+    if (
+      this.contextMode === "threat" &&
+      this.selectedThreatId !== undefined
+    ) {
+      void this.beginForestCombat(this.selectedThreatId);
+      return;
+    }
     this.gatherSelectedResource();
   }
 
@@ -918,10 +1004,18 @@ export class WorldScene extends Phaser.Scene {
 
   private refreshHud(): void {
     const survival = this.survival.snapshot;
+    const weather = weatherAt(
+      this.clock.totalMinutes,
+      this.buildTags.includes("campfire"),
+    );
     this.hudStatus?.setText(
       `HP ${Math.ceil(survival.health)}   ${nourishmentStatusLabel(
         this.survival.stage,
-      )} ${survival.nourishment.toFixed(1)}   ${formatCalendarTime(this.clock.calendar)}`,
+      )} ${survival.nourishment.toFixed(1)}   ${formatCalendarTime(this.clock.calendar)}\n${weather.label}${
+        weather.exposureWarning === null
+          ? ""
+          : ` • ${weather.exposureWarning}`
+      }`,
     );
   }
 
@@ -958,6 +1052,30 @@ export class WorldScene extends Phaser.Scene {
       this.contextLabel?.setText(
         "เข้าถ้ำไม่ได้ • ต้องบันทึกลูปให้สำเร็จก่อน",
       );
+    }
+  }
+
+  private async beginForestCombat(threatId: string): Promise<void> {
+    const threat = FOREST.threats.find(
+      (candidate) => candidate.id === threatId,
+    );
+    if (threat === undefined) return;
+    this.saveStatusLabel?.setText("SAVING…").setColor("#d7b66d");
+    try {
+      await this.saves.save("combat-start", this.buildSaveData());
+      this.scene.start("combat", {
+        inventory: this.inventory.snapshot(),
+        health: this.survival.snapshot.health,
+        equippedWeaponId: this.equippedWeaponId,
+        relicIds: this.relicIds,
+        enemyId: threat.enemyId as EnemyId,
+        forestThreatId: threat.id,
+      });
+    } catch {
+      this.contextLabel?.setText(
+        "เริ่มต่อสู้ไม่ได้ • ต้องบันทึกลูปให้สำเร็จก่อน",
+      );
+      this.audio.play("warning");
     }
   }
 
@@ -1033,6 +1151,7 @@ export class WorldScene extends Phaser.Scene {
           gatheredResourceIds: [
             ...this.interactionController.gatheredResourceIds,
           ],
+          defeatedThreatIds: [...this.defeatedThreatIds],
         },
         mira: {
           ...mira,
@@ -1302,6 +1421,44 @@ export class WorldScene extends Phaser.Scene {
         ]),
       ];
       this.audio.play("relic");
+      if (id === "relic.ancient_compass") {
+        for (const markers of this.poiMarkers.values()) {
+          markers.forEach((marker) => marker.setVisible(true));
+        }
+      }
+    }
+  }
+
+  private isPoiRevealed(
+    poiId: ForestPoiId,
+    coordinate: GridCoordinate,
+  ): boolean {
+    return (
+      this.relicIds.includes("relic.ancient_compass") ||
+      this.keyEvents.includes(`discovered_${poiId}`) ||
+      manhattanDistance(
+        this.worldController.playerPosition,
+        coordinate,
+      ) <= 4
+    );
+  }
+
+  private revealNearbyPois(): void {
+    for (const poi of FOREST.pois) {
+      if (
+        manhattanDistance(
+          this.worldController.playerPosition,
+          poi.coordinate,
+        ) <= 4
+      ) {
+        const event = `discovered_${poi.id}`;
+        if (!this.keyEvents.includes(event)) {
+          this.keyEvents.push(event);
+        }
+        this.poiMarkers
+          .get(poi.id)
+          ?.forEach((marker) => marker.setVisible(true));
+      }
     }
   }
 

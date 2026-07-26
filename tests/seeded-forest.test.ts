@@ -84,6 +84,23 @@ describe("seeded forest generation", () => {
       ]),
     );
   });
+
+  it("places two Wolves and two Spiders as repeatable forest encounters", () => {
+    const forest = generate("threat-check");
+    expect(forest.threats.map((threat) => threat.enemyId)).toEqual([
+      "enemy.wolf",
+      "enemy.wolf",
+      "enemy.spider",
+      "enemy.spider",
+    ]);
+    expect(
+      new Set(
+        forest.threats.map(
+          (threat) => `${threat.coordinate.x},${threat.coordinate.y}`,
+        ),
+      ).size,
+    ).toBe(4);
+  });
 });
 
 function randomStateShape(): {

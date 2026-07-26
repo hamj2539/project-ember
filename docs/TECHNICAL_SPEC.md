@@ -164,6 +164,7 @@ Prototype balance:
 - Move 1 tile = 1 AP; basic attack = 1 AP; item = 1 AP.
 - Enemy phase starts when AP = 0 or player presses End Turn.
 - Sword range 1; Bow range 2–5 with line of sight.
+- Sword Guard costs 1 AP, halves the next melee hit and counters the attacker.
 - Bow cannot fire when hostile is adjacent unless a skill explicitly permits.
 - Cover/elevation/facing are out of scope.
 - Telegraph attacks mark affected cells during the previous enemy phase.
@@ -220,6 +221,8 @@ interface RandomSource {
 
 Seed and RNG cursor/state must be serializable so a bug can be replayed.
 
+Forest threat placement and weather are derived deterministically from the run seed/time. Defeated threat IDs are persisted so encounters cannot respawn after reload. Ancient Compass reveals all POIs for the active forest region.
+
 ## 12. Validation and tests
 
 - Compile: `tsc --noEmit`
@@ -231,4 +234,3 @@ Seed and RNG cursor/state must be serializable so a bug can be replayed.
 ## 13. Technical non-goals
 
 Backend, cloud sync, service worker/offline install, ECS framework, UI framework, physics engine, websocket, anti-cheat, replay video, complex migrations and analytics.
-

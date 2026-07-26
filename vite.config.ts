@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+// @ts-expect-error The deployment build runs in Node; app tsconfig stays DOM-only.
 import { mkdir, writeFile } from "node:fs/promises";
 
 export default defineConfig({

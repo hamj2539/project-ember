@@ -41,6 +41,7 @@ export interface TacticalCombatState {
     bandages: number;
     coatingCharges: number;
     poisonStacks: number;
+    guarding: boolean;
   };
   enemy: {
     id: EnemyId;
@@ -87,7 +88,8 @@ export type TacticalActionResult =
         | "out-of-range"
         | "blocked-line-of-sight"
         | "no-ammo"
-        | "no-item";
+        | "no-item"
+        | "wrong-weapon";
       message: string;
     };
 
@@ -112,6 +114,7 @@ export class TacticalCombat {
         bandages: 1,
         coatingCharges: 0,
         poisonStacks: 0,
+        guarding: false,
         ...initialState?.player,
       },
       enemy: {
@@ -237,6 +240,24 @@ export class TacticalCombat {
     return { ok: true, message: "ใช้ Bandage" };
   }
 
+  guard(): TacticalActionResult {
+    const unavailable = this.requirePlayerAction(1);
+    if (unavailable !== null) return unavailable;
+    if (this.state.player.weaponId !== "item.sword") {
+      return {
+        ok: false,
+        reason: "wrong-weapon",
+        message: "Guard ใช้ได้เมื่อถือ Sword",
+      };
+    }
+    this.state.player.guarding = true;
+    this.spendPlayerAp(1);
+    return {
+      ok: true,
+      message: "ตั้ง Guard • ลดความเสียหายและสวนกลับเมื่อถูกประชิด",
+    };
+  }
+
   endTurn(): TacticalActionResult {
     if (this.state.phase !== "player") {
       return { ok: false, reason: "wrong-phase", message: "ยังไม่ใช่ Player Phase" };
@@ -278,10 +299,24 @@ export class TacticalCombat {
     );
     if (distance === 1) {
       const isSpider = this.state.enemy.id === "enemy.spider";
+      const baseDamage = isSpider ? 5 : 8;
+      const damage = this.state.player.guarding
+        ? Math.ceil(baseDamage / 2)
+        : baseDamage;
       this.state.player.health = Math.max(
         0,
-        this.state.player.health - (isSpider ? 5 : 8),
+        this.state.player.health - damage,
       );
+      if (
+        this.state.player.guarding &&
+        this.state.player.weaponId === "item.sword"
+      ) {
+        this.state.enemy.health = Math.max(
+          0,
+          this.state.enemy.health - 4,
+        );
+      }
+      this.state.player.guarding = false;
       if (isSpider) {
         this.state.player.poisonStacks = Math.min(
           3,
@@ -307,6 +342,10 @@ export class TacticalCombat {
       if (next !== undefined) {
         this.state.enemy.coordinate = { ...next };
       }
+      this.state.player.guarding = false;
+    }
+    if (this.state.enemy.health === 0) {
+      return this.resolve("victory");
     }
     if (this.state.player.health === 0) {
       return this.resolve(
@@ -348,7 +387,11 @@ export class TacticalCombat {
       );
       this.state.telegraph = null;
       if (hit) {
-        this.state.player.health = Math.max(0, this.state.player.health - 40);
+        this.state.player.health = Math.max(
+          0,
+          this.state.player.health -
+            (this.state.player.guarding ? 20 : 40),
+        );
         message = "Venom Cone ระเบิด • ";
       } else {
         message = "หลบ Venom Cone สำเร็จ • ";
@@ -356,6 +399,7 @@ export class TacticalCombat {
       if (this.state.player.health === 0) {
         return this.resolve("defeat", "cause.spider_matriarch_venom_cone");
       }
+      this.state.player.guarding = false;
     }
 
     if (this.state.summons.length < 2) {

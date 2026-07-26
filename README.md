@@ -51,11 +51,15 @@ npm run build
 
 - Starting Memory, Ember และหลายลูป
 - ป่าสุ่มแบบ seed, tap-to-move และทรัพยากรที่ไม่เกิดซ้ำหลังโหลด
+- Wolf และ Spider encounters ในป่า พร้อมบันทึกศัตรูที่กำจัดแล้ว
 - Nourishment, เวลาเกม, Campfire, Camp storage และการพัก
+- สภาพอากาศแบบ deterministic และ Exposure warning
 - Inventory, Backpack, Crafting, Workbench และ Alchemy
 - Mira recruitment และ Poison Bow build
+- Sword Guard/Counter, Bow range rules และ Tactical combat
 - Mini Cave, การตัดสินใจกลับ/ไปต่อ และ Tactical boss combat
 - Relic ทั้งสามแบบพร้อม rule modifier
+- Ancient Compass เปิดเผย POI ที่ยังซ่อนอยู่
 - Permadeath, Victory Chronicle, Legacy และ Echo จากลูปก่อน
 - IndexedDB save พร้อม current/backup/death-lock recovery
 - UI แนวตั้ง, Journal, feedback ภาพและเสียง
@@ -95,4 +99,4 @@ public/assets/
 
 ## สถานะ
 
-Vertical Slice ใช้งานได้ครบวงจรแล้ว งานหลังจากนี้เป็น production expansion เช่น content เพิ่ม, sprite animation เต็มรูปแบบ, accessibility settings, cloud deployment และ telemetry สำหรับ playtest
+Vertical Slice ใช้งานได้ครบวงจรตามขอบเขตเอกสารแล้ว และผ่าน automated checks กับ mobile smoke test เบื้องต้น เกณฑ์เชิงคุณภาพของแต่ละ Gate ยังต้องยืนยันด้วย moderated playtest จากผู้เล่นจริง งานหลังจากนี้เป็น production expansion เช่น content เพิ่ม, sprite animation เต็มรูปแบบ, accessibility settings และ telemetry

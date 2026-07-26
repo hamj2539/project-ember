@@ -6,6 +6,7 @@ import {
   COMBAT_TILE_SIZE,
   TacticalCombat,
   type TacticalActionResult,
+  type EnemyId,
 } from "../domain/tacticalCombat";
 import type { GridCoordinate } from "../domain/grid";
 import type { InventoryStack, ItemAmount } from "../domain/inventory";
@@ -28,6 +29,8 @@ export class CombatScene extends Phaser.Scene {
   private fromDungeon = false;
   private venomousHeartActive = false;
   private relicIds: readonly string[] = [];
+  private enemyId: EnemyId = "enemy.spider_matriarch";
+  private forestThreatId?: string;
   private loadout: TacticalLoadout = {
     health: 100,
     weaponId: "item.sword",
@@ -49,11 +52,17 @@ export class CombatScene extends Phaser.Scene {
     health?: number;
     equippedWeaponId?: TacticalLoadout["weaponId"];
     relicIds?: readonly string[];
+    enemyId?: EnemyId;
+    forestThreatId?: string;
   }): void {
     this.fromDungeon = data.dungeonLoot !== undefined;
     this.relicIds = [...(data.relicIds ?? [])];
     this.venomousHeartActive =
       data.relicIds?.includes("relic.venomous_heart") ?? false;
+    this.enemyId = this.fromDungeon
+      ? "enemy.spider_matriarch"
+      : (data.enemyId ?? "enemy.wolf");
+    this.forestThreatId = data.forestThreatId;
     this.dungeonLoot = data.dungeonLoot?.map((item) => ({ ...item })) ?? [];
     this.loadout = createTacticalLoadout(
       data.inventory ?? [],
@@ -63,7 +72,7 @@ export class CombatScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.combat = this.createBossCombat();
+    this.combat = this.createEncounter();
     this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x101715);
     this.drawHud();
     this.drawGrid();
@@ -73,12 +82,17 @@ export class CombatScene extends Phaser.Scene {
 
   private drawHud(): void {
     this.add.rectangle(GAME_WIDTH / 2, 44, GAME_WIDTH, 88, 0x0b1210);
-    this.add.text(20, 14, "TACTICAL ENCOUNTER", {
+    this.add.text(
+      20,
+      14,
+      `TACTICAL • ${this.enemyId.replace("enemy.", "").toUpperCase()}`,
+      {
       color: "#e8d9ac",
       fontFamily: "system-ui, sans-serif",
       fontSize: "21px",
       fontStyle: "bold",
-    });
+      },
+    );
     this.hudLabel = this.add.text(20, 49, "", {
       color: "#b7c8be",
       fontFamily: "system-ui, sans-serif",
@@ -156,9 +170,13 @@ export class CombatScene extends Phaser.Scene {
       fontFamily: "system-ui, sans-serif",
       fontSize: "19px",
     });
+    const defenseAction =
+      this.loadout.weaponId === "item.sword"
+        ? { label: "GUARD", action: () => this.combat.guard() }
+        : { label: "BANDAGE", action: () => this.combat.useBandage() };
     const actions = [
       { label: "ATTACK", x: 94, action: () => this.combat.attack() },
-      { label: "BANDAGE", x: 270, action: () => this.combat.useBandage() },
+      { ...defenseAction, x: 270 },
       { label: "END TURN", x: 446, action: () => this.combat.endTurn() },
     ];
     for (const action of actions) {
@@ -208,7 +226,7 @@ export class CombatScene extends Phaser.Scene {
         } else {
           this.scene.start("world", {
             combatResult: result.result,
-            dungeonLoot: this.dungeonLoot,
+            forestThreatId: this.forestThreatId,
             combatInventorySpent: calculateCombatConsumption(
               this.loadout,
               this.combat.snapshot.player,
@@ -248,7 +266,7 @@ export class CombatScene extends Phaser.Scene {
         .setDepth(2);
     });
     this.hudLabel?.setText(
-      `HP ${state.player.health} • AP ${state.player.ap}/2 • ${state.player.weaponId.replace("item.", "").toUpperCase()} • AMMO ${state.player.arrows} • COAT ${state.player.coatingCharges}\nMATRIARCH ${state.enemy.health} • POISON ${state.enemy.poisonStacks}`,
+      `HP ${state.player.health} • AP ${state.player.ap}/2 • ${state.player.weaponId.replace("item.", "").toUpperCase()} • AMMO ${state.player.arrows} • COAT ${state.player.coatingCharges}\n${state.enemy.id.replace("enemy.", "").toUpperCase()} ${state.enemy.health} • POISON ${state.enemy.poisonStacks}`,
     );
   }
 
@@ -259,7 +277,13 @@ export class CombatScene extends Phaser.Scene {
     };
   }
 
-  private createBossCombat(): TacticalCombat {
+  private createEncounter(): TacticalCombat {
+    const enemyHealth =
+      this.enemyId === "enemy.spider_matriarch"
+        ? 80
+        : this.enemyId === "enemy.spider"
+          ? 36
+          : 30;
     return new TacticalCombat({
       player: {
         coordinate: { x: 3, y: 4 },
@@ -271,10 +295,10 @@ export class CombatScene extends Phaser.Scene {
         coatingCharges: this.loadout.coatingCharges,
       },
       enemy: {
-        id: "enemy.spider_matriarch",
+        id: this.enemyId,
         coordinate: { x: 3, y: 1 },
-        health: 80,
-        maxHealth: 80,
+        health: enemyHealth,
+        maxHealth: enemyHealth,
         poisonStacks: 0,
       },
       maxEnemyPoisonStacks: this.venomousHeartActive ? 5 : 3,

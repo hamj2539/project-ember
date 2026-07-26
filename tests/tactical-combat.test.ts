@@ -29,6 +29,38 @@ describe("7 by 8 tactical combat grid", () => {
 });
 
 describe("player and enemy phases", () => {
+  it("lets Sword Guard reduce a melee hit and counterattack", () => {
+    const combat = new TacticalCombat({
+      player: {
+        coordinate: { x: 3, y: 4 },
+        weaponId: "item.sword",
+        health: 50,
+      },
+      enemy: {
+        id: "enemy.wolf",
+        coordinate: { x: 3, y: 3 },
+        health: 20,
+        maxHealth: 20,
+      },
+      blocked: [],
+    });
+    expect(combat.guard()).toMatchObject({ ok: true });
+    expect(combat.endTurn()).toMatchObject({ ok: true });
+    expect(combat.snapshot.player.health).toBe(46);
+    expect(combat.snapshot.enemy.health).toBe(16);
+    expect(combat.snapshot.player.guarding).toBe(false);
+  });
+
+  it("rejects Guard while using Bow", () => {
+    const combat = new TacticalCombat({
+      player: { weaponId: "item.bow" },
+    });
+    expect(combat.guard()).toMatchObject({
+      ok: false,
+      reason: "wrong-weapon",
+    });
+  });
+
   it("applies Venomous Heart poison and healing tradeoff when enabled", () => {
     const combat = new TacticalCombat({
       player: {
