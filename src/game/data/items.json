@@ -1,0 +1,110 @@
+[
+  {
+    "id": "item.wood",
+    "name": "Wood",
+    "type": "resource",
+    "stackSize": 20,
+    "slots": 1,
+    "tags": ["material", "organic"],
+    "description": "ไม้สำหรับก่อไฟและงานคราฟต์พื้นฐาน"
+  },
+  {
+    "id": "item.stone",
+    "name": "Stone",
+    "type": "resource",
+    "stackSize": 20,
+    "slots": 1,
+    "tags": ["material", "mineral"],
+    "description": "หินแข็งสำหรับเครื่องมือและสิ่งก่อสร้าง"
+  },
+  {
+    "id": "item.fiber",
+    "name": "Fiber",
+    "type": "resource",
+    "stackSize": 20,
+    "slots": 1,
+    "tags": ["material", "organic"],
+    "description": "เส้นใยเหนียวสำหรับผูกและถัก"
+  },
+  {
+    "id": "item.berry",
+    "name": "Berry",
+    "type": "food",
+    "stackSize": 10,
+    "slots": 1,
+    "tags": ["food", "raw"],
+    "description": "ผลเบอร์รีป่าที่กินได้"
+  },
+  {
+    "id": "item.raw_meat",
+    "name": "Raw Meat",
+    "type": "food",
+    "stackSize": 10,
+    "slots": 1,
+    "tags": ["food", "raw"],
+    "description": "เนื้อดิบที่ควรปรุงก่อนกิน"
+  },
+  {
+    "id": "item.herb",
+    "name": "Herb",
+    "type": "resource",
+    "stackSize": 10,
+    "slots": 1,
+    "tags": ["alchemy", "organic"],
+    "description": "สมุนไพรสำหรับยาและการเล่นแร่แปรธาตุ"
+  },
+  {
+    "id": "item.venom_gland",
+    "name": "Venom Gland",
+    "type": "resource",
+    "stackSize": 10,
+    "slots": 1,
+    "tags": ["poison", "organic", "build_resource"],
+    "description": "ต่อมพิษที่ยังอุ่นอยู่ ใช้ทำสารเคลือบอาวุธ"
+  },
+  {
+    "id": "item.bandage",
+    "name": "Bandage",
+    "type": "consumable",
+    "stackSize": 5,
+    "slots": 1,
+    "tags": ["healing"],
+    "description": "ผ้าพันแผลสำหรับรักษาบาดแผล"
+  },
+  {
+    "id": "item.arrow",
+    "name": "Arrow",
+    "type": "consumable",
+    "stackSize": 20,
+    "slots": 1,
+    "tags": ["ammo"],
+    "description": "กระสุนสำหรับธนู"
+  },
+  {
+    "id": "item.sword",
+    "name": "Sword",
+    "type": "weapon",
+    "stackSize": 1,
+    "slots": 2,
+    "tags": ["weapon", "melee", "bulky"],
+    "description": "ดาบสำหรับการต่อสู้ระยะประชิด"
+  },
+  {
+    "id": "item.bow",
+    "name": "Bow",
+    "type": "weapon",
+    "stackSize": 1,
+    "slots": 2,
+    "tags": ["weapon", "ranged", "bulky"],
+    "description": "ธนูสำหรับโจมตีจากระยะไกล"
+  },
+  {
+    "id": "item.poison_coating",
+    "name": "Poison Coating",
+    "type": "consumable",
+    "stackSize": 3,
+    "slots": 1,
+    "tags": ["poison", "weapon_coating"],
+    "description": "สารพิษชั่วคราวสำหรับเคลือบอาวุธ"
+  }
+]

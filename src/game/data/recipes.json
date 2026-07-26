@@ -1,0 +1,76 @@
+[
+  {
+    "id": "recipe.campfire",
+    "name": "Campfire",
+    "station": "field",
+    "ingredients": [{ "itemId": "item.wood", "amount": 3 }, { "itemId": "item.stone", "amount": 2 }],
+    "outputs": [],
+    "gameMinutes": 10,
+    "tags": ["camp", "survival"]
+  },
+  {
+    "id": "recipe.bandage",
+    "name": "Bandage",
+    "station": "field",
+    "ingredients": [{ "itemId": "item.fiber", "amount": 2 }, { "itemId": "item.herb", "amount": 1 }],
+    "outputs": [{ "itemId": "item.bandage", "amount": 1 }],
+    "gameMinutes": 10,
+    "tags": ["healing"]
+  },
+  {
+    "id": "recipe.sword",
+    "name": "Sword",
+    "station": "workbench",
+    "ingredients": [{ "itemId": "item.wood", "amount": 2 }, { "itemId": "item.stone", "amount": 4 }],
+    "outputs": [{ "itemId": "item.sword", "amount": 1 }],
+    "gameMinutes": 30,
+    "tags": ["weapon", "melee"]
+  },
+  {
+    "id": "recipe.bow",
+    "name": "Bow",
+    "station": "workbench",
+    "ingredients": [{ "itemId": "item.wood", "amount": 3 }, { "itemId": "item.fiber", "amount": 2 }],
+    "outputs": [{ "itemId": "item.bow", "amount": 1 }],
+    "gameMinutes": 30,
+    "tags": ["weapon", "ranged"]
+  },
+  {
+    "id": "recipe.arrow",
+    "name": "Arrow",
+    "station": "field",
+    "ingredients": [{ "itemId": "item.wood", "amount": 1 }, { "itemId": "item.stone", "amount": 1 }],
+    "outputs": [{ "itemId": "item.arrow", "amount": 5 }],
+    "gameMinutes": 10,
+    "tags": ["ammo"]
+  },
+  {
+    "id": "recipe.workbench",
+    "name": "Workbench",
+    "station": "field",
+    "ingredients": [{ "itemId": "item.wood", "amount": 6 }, { "itemId": "item.stone", "amount": 4 }],
+    "outputs": [],
+    "gameMinutes": 30,
+    "tags": ["station", "camp"]
+  },
+  {
+    "id": "recipe.alchemy_station",
+    "name": "Alchemy Station",
+    "station": "workbench",
+    "ingredients": [{ "itemId": "item.wood", "amount": 4 }, { "itemId": "item.stone", "amount": 3 }],
+    "outputs": [],
+    "gameMinutes": 40,
+    "requiredNpcTags": ["alchemy"],
+    "tags": ["station", "alchemy"]
+  },
+  {
+    "id": "recipe.poison_coating",
+    "name": "Poison Coating",
+    "station": "alchemy",
+    "ingredients": [{ "itemId": "item.venom_gland", "amount": 1 }, { "itemId": "item.herb", "amount": 2 }],
+    "outputs": [{ "itemId": "item.poison_coating", "amount": 1 }],
+    "gameMinutes": 20,
+    "requiredNpcTags": ["alchemy"],
+    "tags": ["poison", "weapon_coating"]
+  }
+]

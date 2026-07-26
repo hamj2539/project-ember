@@ -1,0 +1,77 @@
+:root {
+  color-scheme: dark;
+  background: #0b100f;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body {
+  background:
+    linear-gradient(rgb(5 12 10 / 72%), rgb(5 10 9 / 90%)),
+    url("/assets/forest-backdrop.png") center / cover fixed,
+    #0b100f;
+}
+
+#app {
+  display: grid;
+  place-items: center;
+  padding:
+    env(safe-area-inset-top)
+    env(safe-area-inset-right)
+    env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+
+#game-shell {
+  position: relative;
+  width: min(100vw, 540px);
+  height: min(100dvh, 960px);
+  aspect-ratio: 9 / 16;
+  max-height: 100dvh;
+  background: #17211f;
+  box-shadow:
+    0 0 0 1px rgb(213 183 112 / 12%),
+    0 0 64px rgb(0 0 0 / 70%);
+  touch-action: none;
+}
+
+#game-container,
+#game-container canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#rotate-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: none;
+  place-content: center;
+  gap: 10px;
+  padding: 32px;
+  text-align: center;
+  background: rgb(11 16 15 / 96%);
+  color: #e8d9ac;
+}
+
+#rotate-overlay.visible {
+  display: grid;
+}
+
+#rotate-overlay span {
+  color: #b8c7be;
+}
