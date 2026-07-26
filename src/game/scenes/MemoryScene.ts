@@ -3,6 +3,8 @@ import { GAME_HEIGHT, GAME_WIDTH } from "../constants";
 import {
   LegacyController,
   STARTING_MEMORIES,
+  createLoopSeed,
+  legacyBoonForState,
   type StartingMemoryId,
 } from "../domain/legacy";
 import {
@@ -64,7 +66,12 @@ export class MemoryScene extends Phaser.Scene {
 
   private renderChoices(): void {
     const state = this.state!;
-    this.statusLabel?.setText(`EMBER ${state.meta.ember} • เลือกได้หนึ่ง Memory`);
+    const boon = legacyBoonForState(state);
+    this.statusLabel?.setText(
+      `EMBER ${state.meta.ember} • ${
+        boon === null ? "เลือกได้หนึ่ง Memory" : `ENDING BOON: ${boon.name}`
+      }`,
+    );
     STARTING_MEMORIES.forEach((memory, index) => {
       const centerY = 300 + index * 270;
       const unlocked = state.meta.unlockedMemoryIds?.includes(memory.id) ?? false;
@@ -119,7 +126,10 @@ export class MemoryScene extends Phaser.Scene {
       const result = this.legacy.selectMemoryAndStartRun(
         this.state,
         memoryId,
-        `ember-loop-${this.state.meta.loopNumber}`,
+        createLoopSeed(
+          this.state.meta.loopNumber,
+          this.state.meta.campaignSeed ?? "legacy",
+        ),
       );
       await this.repository.save(result.state);
       this.scene.start("world", {
@@ -143,6 +153,7 @@ export class MemoryScene extends Phaser.Scene {
         knownBlueprintIds: [],
         unlockedMemoryIds: [],
         selectedMemoryId: null,
+        campaignSeed: crypto.randomUUID(),
       },
       run: null,
     };

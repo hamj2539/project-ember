@@ -5,6 +5,13 @@ import {
   SaveRepository,
   type GameSaveData,
 } from "../infrastructure/saveRepository";
+import {
+  applyPreferencesToDocument,
+  loadPreferences,
+  savePreferences,
+  scaledFontSize,
+  type GamePreferences,
+} from "../infrastructure/preferences";
 
 export class MenuScene extends Phaser.Scene {
   private readonly repository = new SaveRepository(new IndexedDbSaveStorage());
@@ -12,6 +19,7 @@ export class MenuScene extends Phaser.Scene {
   private confirmReset = false;
   private resetLabel?: Phaser.GameObjects.Text;
   private statusLabel?: Phaser.GameObjects.Text;
+  private preferences: GamePreferences = loadPreferences();
 
   constructor() {
     super("menu");
@@ -63,7 +71,90 @@ export class MenuScene extends Phaser.Scene {
         },
       )
       .setOrigin(0.5);
+    this.preferences = loadPreferences();
+    const audio = this.createPreferenceButton(
+      140,
+      760,
+      this.audioPreferenceLabel(),
+      () => {
+        this.preferences.audioEnabled = !this.preferences.audioEnabled;
+        savePreferences(this.preferences);
+        applyPreferencesToDocument(this.preferences);
+        audio.label.setText(this.audioPreferenceLabel());
+      },
+    );
+    const motion = this.createPreferenceButton(
+      400,
+      760,
+      this.motionPreferenceLabel(),
+      () => {
+        this.preferences.reducedMotion = !this.preferences.reducedMotion;
+        savePreferences(this.preferences);
+        applyPreferencesToDocument(this.preferences);
+        motion.label.setText(this.motionPreferenceLabel());
+      },
+    );
+    const contrast = this.createPreferenceButton(
+      140,
+      840,
+      this.contrastPreferenceLabel(),
+      () => {
+        this.preferences.highContrast = !this.preferences.highContrast;
+        savePreferences(this.preferences);
+        applyPreferencesToDocument(this.preferences);
+        contrast.label.setText(this.contrastPreferenceLabel());
+      },
+    );
+    const textSize = this.createPreferenceButton(
+      400,
+      840,
+      this.textPreferenceLabel(),
+      () => {
+        this.preferences.largeText = !this.preferences.largeText;
+        savePreferences(this.preferences);
+        textSize.label.setText(this.textPreferenceLabel());
+        this.statusLabel?.setText("Large Text จะใช้เต็มรูปแบบเมื่อเปิด Scene ถัดไป");
+      },
+    );
     void this.loadSummary();
+  }
+
+  private audioPreferenceLabel(): string {
+    return `AUDIO: ${this.preferences.audioEnabled ? "ON" : "OFF"}`;
+  }
+
+  private motionPreferenceLabel(): string {
+    return `REDUCED MOTION: ${this.preferences.reducedMotion ? "ON" : "OFF"}`;
+  }
+
+  private contrastPreferenceLabel(): string {
+    return `HIGH CONTRAST: ${this.preferences.highContrast ? "ON" : "OFF"}`;
+  }
+
+  private textPreferenceLabel(): string {
+    return `LARGE TEXT: ${this.preferences.largeText ? "ON" : "OFF"}`;
+  }
+
+  private createPreferenceButton(
+    x: number,
+    y: number,
+    label: string,
+    action: () => void,
+  ): { button: Phaser.GameObjects.Rectangle; label: Phaser.GameObjects.Text } {
+    const button = this.add
+      .rectangle(x, y, 238, 62, 0x304b45)
+      .setStrokeStyle(2, 0xb59c6d)
+      .setInteractive({ useHandCursor: true });
+    const text = this.add
+      .text(x, y, label, {
+        color: "#fff0cd",
+        fontFamily: "system-ui, sans-serif",
+        fontSize: scaledFontSize(14),
+        fontStyle: "bold",
+      })
+      .setOrigin(0.5);
+    button.on("pointerdown", action);
+    return { button, label: text };
   }
 
   private createButton(
@@ -80,7 +171,7 @@ export class MenuScene extends Phaser.Scene {
       .text(GAME_WIDTH / 2, y, label, {
         color: "#fff0cd",
         fontFamily: "system-ui, sans-serif",
-        fontSize: "20px",
+        fontSize: scaledFontSize(20),
         fontStyle: "bold",
       })
       .setOrigin(0.5);

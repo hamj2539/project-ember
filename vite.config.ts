@@ -1,8 +1,17 @@
 import { defineConfig } from "vite";
 // @ts-expect-error The deployment build runs in Node; app tsconfig stays DOM-only.
 import { mkdir, writeFile } from "node:fs/promises";
+// @ts-expect-error The deployment build runs in Node; app tsconfig stays DOM-only.
+import { resolve } from "node:path";
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      phaser: resolve(
+        "node_modules/phaser/dist/phaser-arcade-physics.min.js",
+      ),
+    },
+  },
   plugins: [
     {
       name: "project-ember-sites-worker",
@@ -31,6 +40,17 @@ export default defineConfig({
     target: "es2022",
     outDir: "dist/client",
     emptyOutDir: true,
+    // Phaser's smallest bundled distribution is the Arcade-only build at
+    // ~1.27 MB minified. Keep the warning just above that intentional vendor
+    // baseline so future engine growth still fails the size signal.
+    chunkSizeWarningLimit: 1300,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          return id.includes("node_modules/phaser") ? "phaser" : undefined;
+        },
+      },
+    },
   },
   test: {
     environment: "node",

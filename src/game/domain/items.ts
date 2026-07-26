@@ -5,11 +5,13 @@ export type ItemType =
   | "weapon"
   | "consumable"
   | "quest";
+export type ItemRarity = "common" | "uncommon" | "rare";
 
 export interface ItemDefinition {
   id: string;
   name: string;
   type: ItemType;
+  rarity: ItemRarity;
   stackSize: number;
   slots: 1 | 2;
   tags: string[];
@@ -24,6 +26,7 @@ const ITEM_TYPES: readonly ItemType[] = [
   "consumable",
   "quest",
 ];
+const ITEM_RARITIES: readonly ItemRarity[] = ["common", "uncommon", "rare"];
 
 export class ItemRegistry {
   private readonly definitions = new Map<string, ItemDefinition>();
@@ -65,6 +68,7 @@ function validateItemDefinition(value: unknown): ItemDefinition {
     !candidate.id.startsWith("item.") ||
     typeof candidate.name !== "string" ||
     !ITEM_TYPES.includes(candidate.type as ItemType) ||
+    !ITEM_RARITIES.includes(candidate.rarity as ItemRarity) ||
     !Number.isInteger(candidate.stackSize) ||
     (candidate.stackSize as number) <= 0 ||
     (candidate.slots !== 1 && candidate.slots !== 2) ||
@@ -78,6 +82,7 @@ function validateItemDefinition(value: unknown): ItemDefinition {
     id: candidate.id,
     name: candidate.name,
     type: candidate.type as ItemType,
+    rarity: candidate.rarity as ItemRarity,
     stackSize: candidate.stackSize as number,
     slots: candidate.slots,
     tags: [...candidate.tags] as string[],

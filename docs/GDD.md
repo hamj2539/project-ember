@@ -1,5 +1,28 @@
 # Project Ember — GDD Vertical Slice v0.4
 
+## v0.5 Multi-Region addendum
+
+```text
+Temperate Forest → Ashen Grove → Ruined Wetlands → Cave variant → Boss
+```
+
+Each region has an isolated deterministic seed, gathered-resource state and
+defeated-enemy state. Travel is a committed save boundary. Reloading returns to
+the same region without regenerating completed content. The first cave POI is a
+region exit; the final cave POI enters the dungeon.
+
+Region exits show travel time and supply risk before confirmation. Travel
+consumes action-based game time and nourishment; critically low HP or
+nourishment blocks departure until the player recovers.
+
+Before leaving a region, the player must gather three nodes, defeat one threat
+and resolve that biome's signature POI. Exit UI and Journal expose this
+checklist rather than hiding progression requirements.
+
+At a ready exit, the player chooses a Direct Route or Safe Trail. Direct is
+faster and preserves food; Safe spends one Berry and 30 additional minutes to
+lower travel risk by one tier. A failed save rolls the decision back atomically.
+
 ## 1. High concept
 
 เกม Survival Roguelike สำหรับเว็บที่ผู้เล่นเริ่มใหม่ในโลกสุ่ม เอาตัวรอด สำรวจ และประกอบ Build จากสิ่งที่พบ เมื่อตาย โลก ฐาน และตัวละครในลูปนั้นหายไป แต่ความรู้และ Echo จากอดีตอาจกลับมาเปลี่ยนโลกในอนาคต
@@ -153,4 +176,3 @@ Target run สำหรับ slice: 30–90 นาทีสะสม; early fai
 ## 10. Explicit non-goals
 
 Landscape-first UI, multiplayer, login, cloud save, real-money gacha, city builder, farming ลึก, outposts, complex economy, party RPG, romance, huge skill tree, post-game และ full story
-

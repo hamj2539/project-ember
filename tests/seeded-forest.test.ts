@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   SeededForestGenerator,
+  forestMapCode,
+  isForestContentReachable,
   isForestWalkable,
 } from "../src/game/domain/forest";
 import { SeededRandom } from "../src/game/infrastructure/seededRandom";
@@ -32,6 +34,16 @@ describe("seeded random source", () => {
 });
 
 describe("seeded forest generation", () => {
+  it("gives repeatable seeds a short player-facing map code", () => {
+    expect(forestMapCode("ember-campaign-a-loop-1")).toBe(
+      forestMapCode("ember-campaign-a-loop-1"),
+    );
+    expect(forestMapCode("ember-campaign-a-loop-1")).not.toBe(
+      forestMapCode("ember-campaign-a-loop-2"),
+    );
+    expect(forestMapCode("ember-campaign-a-loop-1")).toMatch(/^[0-9A-Z]{7}$/);
+  });
+
   it("produces identical structure from the same seed", () => {
     expect(generate("forest-alpha")).toEqual(generate("forest-alpha"));
   });
@@ -42,12 +54,18 @@ describe("seeded forest generation", () => {
 
   it("places all four required POIs without overlaps", () => {
     const forest = generate("poi-check");
+    const regionalPoi =
+      forest.biomeId === "biome.ashen_grove"
+        ? "poi.ash_shrine"
+        : forest.biomeId === "biome.ruined_wetlands"
+          ? "poi.sunken_archive"
+          : "poi.mira_event";
     expect(forest.pois.map((poi) => poi.id).sort()).toEqual(
       [
         "poi.abandoned_camp",
         "poi.echo_site",
         "poi.mini_cave",
-        "poi.mira_event",
+        regionalPoi,
       ].sort(),
     );
     const occupied = forest.pois.map(
@@ -80,19 +98,32 @@ describe("seeded forest generation", () => {
         "item.stone",
         "item.berry",
         "item.fiber",
-        "item.herb",
+        forest.biomeId === "biome.ruined_wetlands"
+          ? "item.blackwater_moss"
+          : "item.herb",
       ]),
     );
   });
 
-  it("places two Wolves and two Spiders as repeatable forest encounters", () => {
+  it("places the enemy set belonging to the selected biome", () => {
     const forest = generate("threat-check");
-    expect(forest.threats.map((threat) => threat.enemyId)).toEqual([
-      "enemy.wolf",
-      "enemy.wolf",
-      "enemy.spider",
-      "enemy.spider",
-    ]);
+    expect(forest.threats.map((threat) => threat.enemyId)).toEqual(
+      forest.biomeId === "biome.ruined_wetlands"
+        ? [
+            "enemy.mire_stalker",
+            "enemy.mire_stalker",
+            "enemy.bog_leech",
+            "enemy.bog_leech",
+          ]
+      : forest.biomeId === "biome.ashen_grove"
+        ? [
+            "enemy.boar",
+            "enemy.boar",
+            "enemy.ember_wraith",
+            "enemy.ember_wraith",
+          ]
+        : ["enemy.wolf", "enemy.wolf", "enemy.spider", "enemy.spider"],
+    );
     expect(
       new Set(
         forest.threats.map(
@@ -100,6 +131,12 @@ describe("seeded forest generation", () => {
         ),
       ).size,
     ).toBe(4);
+  });
+
+  it("keeps every required destination reachable across many loop seeds", () => {
+    for (let loop = 1; loop <= 100; loop += 1) {
+      expect(isForestContentReachable(generate(`ember-loop-${loop}`))).toBe(true);
+    }
   });
 });
 

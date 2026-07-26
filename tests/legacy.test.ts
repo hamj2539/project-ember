@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   LegacyController,
   STARTING_MEMORIES,
+  createLoopSeed,
+  legacyBoonForState,
 } from "../src/game/domain/legacy";
+import { SeededForestGenerator } from "../src/game/domain/forest";
+import { SeededRandom } from "../src/game/infrastructure/seededRandom";
 import type { GameSaveData } from "../src/game/infrastructure/saveRepository";
 
 function betweenRuns(ember = 3): GameSaveData {
@@ -22,6 +26,29 @@ function betweenRuns(ember = 3): GameSaveData {
 }
 
 describe("Starting Memory choice", () => {
+  it("assigns a different repeatable forest seed to each loop", () => {
+    const firstSeed = createLoopSeed(1, "campaign-a");
+    const secondSeed = createLoopSeed(2, "campaign-a");
+    const first = new SeededForestGenerator(
+      new SeededRandom(firstSeed),
+    ).generate(firstSeed);
+    const repeatedFirst = new SeededForestGenerator(
+      new SeededRandom(firstSeed),
+    ).generate(firstSeed);
+    const second = new SeededForestGenerator(
+      new SeededRandom(secondSeed),
+    ).generate(secondSeed);
+
+    expect(first).toEqual(repeatedFirst);
+    expect(second).not.toEqual(first);
+  });
+
+  it("assigns a different first-loop seed after a full campaign reset", () => {
+    expect(createLoopSeed(1, "campaign-a")).not.toBe(
+      createLoopSeed(1, "campaign-b"),
+    );
+  });
+
   it("defines the two vertical-slice memories", () => {
     expect(STARTING_MEMORIES.map((memory) => memory.id)).toEqual([
       "memory.survivors_pack",
@@ -108,5 +135,45 @@ describe("Starting Memory choice", () => {
       expect(itemIds).not.toContain("item.bow");
       expect(itemIds).not.toContain("item.poison_coating");
     }
+  });
+
+  it("grants the previous campaign ending boon exactly when starting a run", () => {
+    const state = betweenRuns();
+    state.meta.chronicles = [
+      {
+        id: "chronicle.previous",
+        runId: "run-loop-1",
+        loopNumber: 1,
+        causeOfDeathId: "outcome.bog_colossus_defeated",
+        buildTags: [],
+        miraRecruited: false,
+        keyEvents: ["campaign_ending_mire-healer"],
+        gameMinutes: 800,
+        createdAt: "2026-07-25T10:00:00.000Z",
+      },
+    ];
+    expect(legacyBoonForState(state)).toMatchObject({
+      endingId: "mire-healer",
+      items: [{ itemId: "item.mire_antidote", amount: 1 }],
+    });
+    const result = new LegacyController().selectMemoryAndStartRun(
+      state,
+      "memory.survivors_pack",
+      "boon-loop",
+    );
+    expect(result.state.run?.player.inventory).toContainEqual({
+      itemId: "item.mire_antidote",
+      amount: 1,
+    });
+    expect(result.state.run?.keyEvents).toContain(
+      "claimed_legacy_boon_mire-healer",
+    );
+    expect(() =>
+      new LegacyController().selectMemoryAndStartRun(
+        result.state,
+        "memory.survivors_pack",
+        "duplicate",
+      ),
+    ).toThrow("only be chosen before a run");
   });
 });

@@ -25,20 +25,26 @@ import {
 import {
   isSameCoordinate,
   manhattanDistance,
-  type ResourceKind,
 } from "../domain/resources";
 import { Inventory } from "../domain/inventory";
 import { itemRegistry } from "../data/itemRegistry";
-import { GameClock, formatCalendarTime } from "../domain/gameClock";
+import {
+  GameClock,
+  formatCalendarTime,
+  type TimeAdvanceReason,
+} from "../domain/gameClock";
 import {
   SurvivalController,
   nourishmentStatusLabel,
+  projectedCriticalDamage,
 } from "../domain/survival";
 import type { CombatResult } from "../domain/tacticalCombat";
 import type { EnemyId } from "../domain/tacticalCombat";
 import {
   SeededForestGenerator,
+  forestMapCode,
   isForestWalkable,
+  type BiomeId,
   type ForestPoiId,
 } from "../domain/forest";
 import { SeededRandom } from "../infrastructure/seededRandom";
@@ -57,8 +63,40 @@ import {
   type RelicId,
 } from "../domain/relics";
 import { AudioFeedback } from "../infrastructure/audioFeedback";
-import { weatherAt } from "../domain/weather";
+import { biomeHazardAt, hazardDamage } from "../domain/biomeHazards";
+import {
+  campaignEndingIdFromEvents,
+  nextStoryEvent,
+} from "../domain/storyCampaign";
+import {
+  REGION_ROUTE,
+  canAdvanceRegion,
+  createRegionProgress,
+  regionDisplayName,
+  regionSeed,
+  type RegionProgress,
+} from "../domain/regionProgression";
+import { resolveRouteConsequence } from "../domain/routeConsequences";
+import {
+  summarizeTravel,
+  travelRouteOptions,
+  type TravelRouteId,
+} from "../domain/travel";
+import { travelEncounter } from "../domain/travelEncounters";
+import { projectRouteJournal } from "../domain/routeJournal";
+import {
+  canChooseRegionalEvent,
+  regionalEventChoice,
+  regionalEventForPoi,
+  type RegionalEventChoice,
+} from "../domain/regionalEvents";
+import { regionReadiness } from "../domain/regionObjectives";
 import { SaveCoordinator } from "../application/SaveCoordinator";
+import {
+  loadPreferences,
+  scaledFontSize,
+  type GamePreferences,
+} from "../infrastructure/preferences";
 import {
   IndexedDbSaveStorage,
   SaveRepository,
@@ -66,15 +104,38 @@ import {
 } from "../infrastructure/saveRepository";
 
 const PLAYER_START: Readonly<GridCoordinate> = { x: 7, y: 12 };
-const FOREST_SEED = "ember-demo-001";
-const FOREST_RANDOM = new SeededRandom(FOREST_SEED);
-const FOREST = new SeededForestGenerator(
-  FOREST_RANDOM,
-).generate(FOREST_SEED);
-const MIRA_POI = FOREST.pois.find((poi) => poi.id === "poi.mira_event")!;
-const CAVE_POI = FOREST.pois.find((poi) => poi.id === "poi.mini_cave")!;
-const ECHO_POI = FOREST.pois.find((poi) => poi.id === "poi.echo_site")!;
-const CAMP_POI = FOREST.pois.find((poi) => poi.id === "poi.abandoned_camp")!;
+const DEFAULT_FOREST_SEED = "ember-loop-1";
+let forestSeed = DEFAULT_FOREST_SEED;
+let forestRandom = new SeededRandom(forestSeed);
+let FOREST = new SeededForestGenerator(forestRandom).generate(forestSeed);
+let MIRA_POI = FOREST.pois.find((poi) => poi.id === "poi.mira_event");
+let REGIONAL_POI = FOREST.pois.find(
+  (poi) =>
+    poi.id === "poi.ash_shrine" || poi.id === "poi.sunken_archive",
+);
+let CAVE_POI = FOREST.pois.find((poi) => poi.id === "poi.mini_cave")!;
+let ECHO_POI = FOREST.pois.find((poi) => poi.id === "poi.echo_site")!;
+let CAMP_POI = FOREST.pois.find((poi) => poi.id === "poi.abandoned_camp")!;
+
+function configureForest(
+  seed: string,
+  biomeId = REGION_ROUTE[0]!.biomeId,
+): void {
+  if (seed === forestSeed) {
+    return;
+  }
+  forestSeed = seed;
+  forestRandom = new SeededRandom(seed);
+  FOREST = new SeededForestGenerator(forestRandom).generate(seed, biomeId);
+  MIRA_POI = FOREST.pois.find((poi) => poi.id === "poi.mira_event");
+  REGIONAL_POI = FOREST.pois.find(
+    (poi) =>
+      poi.id === "poi.ash_shrine" || poi.id === "poi.sunken_archive",
+  );
+  CAVE_POI = FOREST.pois.find((poi) => poi.id === "poi.mini_cave")!;
+  ECHO_POI = FOREST.pois.find((poi) => poi.id === "poi.echo_site")!;
+  CAMP_POI = FOREST.pois.find((poi) => poi.id === "poi.abandoned_camp")!;
+}
 
 export class WorldScene extends Phaser.Scene {
   private selection?: Phaser.GameObjects.Rectangle;
@@ -85,7 +146,7 @@ export class WorldScene extends Phaser.Scene {
   private overlayOpen = false;
   private suppressWorldPointerUntil = 0;
   private overlayObjects: Phaser.GameObjects.GameObject[] = [];
-  private playerMarker?: Phaser.GameObjects.Arc;
+  private playerMarker?: Phaser.GameObjects.Image;
   private worldCamera?: Phaser.Cameras.Scene2D.Camera;
   private uiLayer?: Phaser.GameObjects.Layer;
   private activeTween?: Phaser.Tweens.Tween;
@@ -93,11 +154,11 @@ export class WorldScene extends Phaser.Scene {
   private actionLabel?: Phaser.GameObjects.Text;
   private cancelButton?: Phaser.GameObjects.Rectangle;
   private cancelLabel?: Phaser.GameObjects.Text;
-  private readonly resourceMarkers = new Map<string, Phaser.GameObjects.Arc>();
-  private readonly threatMarkers = new Map<string, Phaser.GameObjects.Arc>();
+  private readonly resourceMarkers = new Map<string, Phaser.GameObjects.Image>();
+  private readonly threatMarkers = new Map<string, Phaser.GameObjects.Image>();
   private readonly poiMarkers = new Map<
     ForestPoiId,
-    Array<Phaser.GameObjects.Rectangle | Phaser.GameObjects.Text>
+    Array<Phaser.GameObjects.Image | Phaser.GameObjects.Text>
   >();
   private gatherRequestSequence = 0;
   private contextMode:
@@ -107,15 +168,20 @@ export class WorldScene extends Phaser.Scene {
     | "cave"
     | "echo"
     | "camp"
+    | "regional-event"
     | "threat" = "none";
+  private selectedRegionalPoiId?:
+    | "poi.ash_shrine"
+    | "poi.sunken_archive";
   private miraSelected = false;
   private caveSelected = false;
   private echoSelected = false;
   private campSelected = false;
+  private echoPreviewed = false;
   private selectedThreatId?: string;
   private activeEcho?: NonNullable<GameSaveData["meta"]["echoes"]>[number];
   private echoMarker?: Array<
-    Phaser.GameObjects.Rectangle | Phaser.GameObjects.Text
+    Phaser.GameObjects.Image | Phaser.GameObjects.Text
   >;
   private readonly mira = new MiraController();
   private readonly echoes = new EchoController();
@@ -129,7 +195,7 @@ export class WorldScene extends Phaser.Scene {
     new Inventory(itemRegistry, 36),
   );
   private readonly audio = new AudioFeedback();
-  private readonly interactionController = new ContextInteractionController(
+  private interactionController = new ContextInteractionController(
     FOREST.resources,
     this.inventory,
     this.clock,
@@ -160,9 +226,13 @@ export class WorldScene extends Phaser.Scene {
   private keyEvents: string[] = [];
   private relicIds: RelicId[] = [];
   private defeatedThreatIds: string[] = [];
+  private currentRegionIndex = 0;
+  private regionProgress: RegionProgress[] = [];
   private equippedWeaponId: WeaponId = "item.sword";
   private subscriptionsBound = false;
   private combatReturnMessage: string | null = null;
+  private preferences: GamePreferences = loadPreferences();
+  private keyboardHandler?: (event: KeyboardEvent) => void;
 
   constructor() {
     super("world");
@@ -174,6 +244,8 @@ export class WorldScene extends Phaser.Scene {
       arrows: number;
       bandages: number;
       poisonCoatings: number;
+      sharpeningOils: number;
+      antidotes: number;
     };
     dungeonResult?: DungeonResult;
     dungeonLoot?: readonly ItemAmount[];
@@ -182,7 +254,25 @@ export class WorldScene extends Phaser.Scene {
     startingInventory?: readonly ItemAmount[];
     persistedMeta?: GameSaveData["meta"];
     restoredState?: GameSaveData;
+    travelMessage?: string;
   }): void {
+    const incomingRun = data.restoredState?.run;
+    if (incomingRun !== null && incomingRun !== undefined) {
+      this.currentRegionIndex = incomingRun.world.currentRegionIndex ?? 0;
+      this.regionProgress = structuredClone(
+        incomingRun.world.regionProgress ?? [],
+      );
+      const region = REGION_ROUTE[this.currentRegionIndex] ?? REGION_ROUTE[0]!;
+      configureForest(
+        regionSeed(incomingRun.seed, this.currentRegionIndex),
+        region.biomeId,
+      );
+      this.interactionController = new ContextInteractionController(
+        FOREST.resources,
+        this.inventory,
+        this.clock,
+      );
+    }
     const incomingInventory =
       data.startingInventory ?? data.restoredState?.run?.player.inventory;
     if (incomingInventory !== undefined) {
@@ -202,8 +292,13 @@ export class WorldScene extends Phaser.Scene {
           this.interactionController.reset();
           this.gatherRequestSequence = 0;
         }
+        const savedRegion = this.regionProgress.find(
+          (region) => region.regionId === REGION_ROUTE[this.currentRegionIndex]?.id,
+        );
         this.interactionController.restoreGathered(
-          run.world.gatheredResourceIds ?? [],
+          savedRegion?.gatheredResourceIds ??
+            run.world.gatheredResourceIds ??
+            [],
         );
         this.persistedRun = structuredClone(run);
         this.buildTags = [...(run.buildTags ?? [])];
@@ -216,7 +311,9 @@ export class WorldScene extends Phaser.Scene {
             id === "relic.ember_keeper",
         );
         this.defeatedThreatIds = [
-          ...(run.world.defeatedThreatIds ?? []),
+          ...(savedRegion?.defeatedThreatIds ??
+            run.world.defeatedThreatIds ??
+            []),
         ];
         this.equippedWeaponId =
           run.player.equippedWeaponId ??
@@ -269,6 +366,12 @@ export class WorldScene extends Phaser.Scene {
         if (spent.poisonCoatings > 0) {
           this.inventory.remove("item.poison_coating", spent.poisonCoatings);
         }
+        if (spent.sharpeningOils > 0) {
+          this.inventory.remove("item.sharpening_oil", spent.sharpeningOils);
+        }
+        if (spent.antidotes > 0) {
+          this.inventory.remove("item.mire_antidote", spent.antidotes);
+        }
       }
       this.survival.restore({
         ...this.survival.snapshot,
@@ -286,7 +389,28 @@ export class WorldScene extends Phaser.Scene {
         !this.defeatedThreatIds.includes(data.forestThreatId)
       ) {
         this.defeatedThreatIds.push(data.forestThreatId);
-        this.threatMarkers.get(data.forestThreatId)?.setVisible(false);
+        const defeatedThreat = FOREST.threats.find(
+          (threat) => threat.id === data.forestThreatId,
+        );
+        if (defeatedThreat?.enemyId === "enemy.wolf") {
+          this.inventory.add("item.wolf_fang", 1);
+          this.keyEvents.push("loot_wolf_fang");
+        } else if (defeatedThreat?.enemyId === "enemy.spider") {
+          this.inventory.add("item.venom_gland", 1);
+          this.keyEvents.push("loot_venom_gland");
+        } else if (defeatedThreat?.enemyId === "enemy.boar") {
+          this.inventory.add("item.wolf_fang", 1);
+          this.keyEvents.push("story_blood_on_the_ash");
+        } else if (defeatedThreat?.enemyId === "enemy.ember_wraith") {
+          this.inventory.add("item.herb", 2);
+          this.keyEvents.push("story_wraith_whisper");
+        } else if (defeatedThreat?.enemyId === "enemy.mire_stalker") {
+          this.inventory.add("item.fiber", 2);
+          this.keyEvents.push("story_sunken_road");
+        } else if (defeatedThreat?.enemyId === "enemy.bog_leech") {
+          this.inventory.add("item.venom_gland", 1);
+          this.keyEvents.push("story_blackwater_bite");
+        }
         this.keyEvents.push(`defeated_${data.forestThreatId}`);
       }
       this.queueSave("combat-end");
@@ -295,13 +419,15 @@ export class WorldScene extends Phaser.Scene {
       data.dungeonResult !== undefined
         ? `กลับจากถ้ำพร้อม loot ${data.dungeonResult.lootKept.length} ชนิด`
         : data.combatResult === undefined
-          ? null
+          ? (data.travelMessage ?? null)
         : data.combatResult.outcome === "victory"
           ? `ชนะการต่อสู้ใน ${data.combatResult.rounds} รอบ`
           : `พ่ายแพ้ • ${data.combatResult.causeOfDefeatId ?? "ไม่ทราบสาเหตุ"}`;
   }
 
   create(): void {
+    this.preferences = loadPreferences();
+    this.audio.setEnabled(this.preferences.audioEnabled);
     this.resourceMarkers.clear();
     this.threatMarkers.clear();
     this.poiMarkers.clear();
@@ -344,7 +470,9 @@ export class WorldScene extends Phaser.Scene {
       if (coordinate === null || !isGridCoordinateInBounds(coordinate)) {
         return;
       }
+      this.selectedRegionalPoiId = undefined;
       if (
+        MIRA_POI !== undefined &&
         isSameCoordinate(coordinate, MIRA_POI.coordinate) &&
         (this.mira.snapshot.status === "unencountered" ||
           this.mira.snapshot.status === "awaiting-choice")
@@ -358,13 +486,41 @@ export class WorldScene extends Phaser.Scene {
         this.dispatchMoveCommand(coordinate, false);
         return;
       }
+      if (
+        REGIONAL_POI !== undefined &&
+        isSameCoordinate(coordinate, REGIONAL_POI.coordinate)
+      ) {
+        this.interactionController.cancelSelection();
+        this.contextMode = "regional-event";
+        this.selectedRegionalPoiId = REGIONAL_POI.id as
+          | "poi.ash_shrine"
+          | "poi.sunken_archive";
+        const event = regionalEventForPoi(this.selectedRegionalPoiId);
+        const resolved = this.keyEvents.includes(event.eventId);
+        this.contextLabel?.setText(
+          `${event.title}\n${resolved ? "สำรวจแล้วในลูปนี้" : "กำลังเข้าไปตรวจสอบ"}`,
+        );
+        this.setContextControls(resolved ? null : "สำรวจ", false);
+        this.dispatchMoveCommand(coordinate, false);
+        return;
+      }
       if (isSameCoordinate(coordinate, CAVE_POI.coordinate)) {
         this.interactionController.cancelSelection();
         this.contextMode = "cave";
         this.caveSelected = true;
         this.miraSelected = false;
-        this.contextLabel?.setText("ทางเข้าถ้ำ\nกำลังเดินไปยังปากถ้ำ");
-        this.setContextControls("เข้าถ้ำ", false);
+        const travelling = canAdvanceRegion(this.currentRegionIndex);
+        this.contextLabel?.setText(
+          travelling
+            ? `เส้นทางสู่ ${regionDisplayName(
+                this.currentRegionIndex + 1,
+              )}\nกำลังเดินไปยังชายแดน`
+            : "ทางเข้าถ้ำ\nกำลังเดินไปยังปากถ้ำ",
+        );
+        this.setContextControls(
+          travelling ? "เดินทางต่อ" : "เข้าถ้ำ",
+          false,
+        );
         this.dispatchMoveCommand(coordinate, false);
         return;
       }
@@ -396,6 +552,7 @@ export class WorldScene extends Phaser.Scene {
         this.interactionController.cancelSelection();
         this.contextMode = "echo";
         this.echoSelected = true;
+        this.echoPreviewed = false;
         this.miraSelected = false;
         this.caveSelected = false;
         this.contextLabel?.setText(
@@ -446,6 +603,7 @@ export class WorldScene extends Phaser.Scene {
       }
     });
 
+    this.bindKeyboardControls();
     const orientation = window.matchMedia("(orientation: landscape) and (max-height: 600px)");
     const syncClockPause = (): void => {
       this.clock.setPaused(document.hidden || orientation.matches);
@@ -458,44 +616,155 @@ export class WorldScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       document.removeEventListener("visibilitychange", syncClockPause);
       orientation.removeEventListener("change", syncClockPause);
+      if (this.keyboardHandler !== undefined) {
+        this.input.keyboard?.off("keydown", this.keyboardHandler);
+        this.keyboardHandler = undefined;
+      }
+      this.selection = undefined;
+      this.contextLabel = undefined;
+      this.hudStatus = undefined;
+      this.bagLabel = undefined;
+      this.saveStatusLabel = undefined;
+      this.playerMarker = undefined;
+      this.worldCamera = undefined;
+      this.uiLayer = undefined;
+      this.activeTween = undefined;
+      this.actionButton = undefined;
+      this.actionLabel = undefined;
+      this.cancelButton = undefined;
+      this.cancelLabel = undefined;
+      this.echoMarker = undefined;
+      this.resourceMarkers.clear();
+      this.threatMarkers.clear();
+      this.poiMarkers.clear();
+      this.overlayObjects = [];
+      this.overlayOpen = false;
     });
     if (!this.subscriptionsBound) {
-      this.clock.subscribe(() => this.refreshHud());
+      this.clock.subscribe((event) => {
+        this.applyRegionalHazard(event.deltaMinutes);
+        this.refreshHud();
+      });
       this.survival.subscribe(() => this.refreshHud());
       this.subscriptionsBound = true;
     }
     syncClockPause();
+    const storyEvent = nextStoryEvent({
+      loopNumber: this.persistedMeta.loopNumber,
+      biomeId: FOREST.biomeId,
+      keyEvents: this.keyEvents,
+      miraRecruited: this.mira.snapshot.status === "recruited",
+      enteredCave: this.keyEvents.includes("entered_cave"),
+      previousEndingId: campaignEndingIdFromEvents(
+        this.persistedMeta.chronicles?.at(-1)?.keyEvents ?? [],
+      ),
+    });
+    if (storyEvent !== null && this.combatReturnMessage === null) {
+      this.keyEvents.push(`viewed_${storyEvent.id.replace(".", "_")}`);
+      this.combatReturnMessage =
+        `${storyEvent.title} • ${storyEvent.text}`;
+    }
     if (this.combatReturnMessage !== null) {
       this.contextLabel?.setText(this.combatReturnMessage);
+    } else {
+      this.contextLabel?.setText(
+        `${REGION_ROUTE[this.currentRegionIndex]!.id
+          .replace("region.", "")
+          .replaceAll("_", " ")
+          .toUpperCase()} • LOOP ${this.persistedMeta.loopNumber}\nMAP ${forestMapCode(forestSeed)}`,
+      );
     }
     this.revealNearbyPois();
   }
 
+  private bindKeyboardControls(): void {
+    this.keyboardHandler = (event: KeyboardEvent): void => {
+      const directionByCode: Record<
+        string,
+        Readonly<GridCoordinate> | undefined
+      > = {
+        ArrowUp: { x: 0, y: -1 },
+        KeyW: { x: 0, y: -1 },
+        ArrowDown: { x: 0, y: 1 },
+        KeyS: { x: 0, y: 1 },
+        ArrowLeft: { x: -1, y: 0 },
+        KeyA: { x: -1, y: 0 },
+        ArrowRight: { x: 1, y: 0 },
+        KeyD: { x: 1, y: 0 },
+      };
+      if (event.code === "Escape") {
+        event.preventDefault();
+        if (this.overlayOpen) {
+          this.closeOverlay();
+        } else {
+          this.contextMode = "none";
+          this.echoPreviewed = false;
+          this.selectedThreatId = undefined;
+          this.updateContext(this.interactionController.cancelSelection());
+        }
+        return;
+      }
+      if (
+        (event.code === "Enter" || event.code === "Space") &&
+        this.contextMode !== "none"
+      ) {
+        event.preventDefault();
+        this.performContextAction();
+        return;
+      }
+      const direction = directionByCode[event.code];
+      if (
+        direction === undefined ||
+        this.overlayOpen ||
+        this.contextMode !== "none"
+      ) {
+        return;
+      }
+      event.preventDefault();
+      const player = this.worldController.playerPosition;
+      this.dispatchMoveCommand(
+        { x: player.x + direction.x, y: player.y + direction.y },
+        false,
+      );
+    };
+    this.input.keyboard?.on("keydown", this.keyboardHandler);
+  }
+
   private drawWorld(layer: Phaser.GameObjects.Layer): void {
-    const backdrop = this.add
-      .image(
-        (WORLD_COLUMNS * TILE_SIZE) / 2,
-        (WORLD_ROWS * TILE_SIZE) / 2,
-        "forest-backdrop",
-      )
-      .setDisplaySize(
-        WORLD_COLUMNS * TILE_SIZE,
-        WORLD_ROWS * TILE_SIZE,
-      )
-      .setAlpha(0.58);
-    layer.add(backdrop);
+    const ashen = FOREST.biomeId === "biome.ashen_grove";
+    const wetlands = FOREST.biomeId === "biome.ruined_wetlands";
     const graphics = this.add.graphics();
     layer.add(graphics);
+    graphics
+      .fillStyle(wetlands ? 0x142326 : ashen ? 0x2b201c : 0x172a23, 1)
+      .fillRect(
+        0,
+        0,
+        WORLD_COLUMNS * TILE_SIZE,
+        WORLD_ROWS * TILE_SIZE,
+      );
 
     for (let y = 0; y < WORLD_ROWS; y += 1) {
       for (let x = 0; x < WORLD_COLUMNS; x += 1) {
         const coordinate = { x, y };
         const walkable = isForestWalkable(FOREST, coordinate);
         const fill = walkable
-          ? (x + y) % 2 === 0
-            ? 0x31483d
-            : 0x2b4037
-          : 0x1b2926;
+          ? wetlands
+            ? (x + y) % 2 === 0
+              ? 0x284348
+              : 0x223a3e
+            : ashen
+            ? (x + y) % 2 === 0
+              ? 0x4b352d
+              : 0x402e28
+            : (x + y) % 2 === 0
+              ? 0x31483d
+              : 0x2b4037
+          : wetlands
+            ? 0x15292d
+            : ashen
+            ? 0x271d1b
+            : 0x1b2926;
         graphics
           .fillStyle(fill, 0.84)
           .fillRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
@@ -516,15 +785,12 @@ export class WorldScene extends Phaser.Scene {
     }
 
     const player = gridToWorldCenter(this.worldController.playerPosition);
-    this.playerMarker = this.add.circle(player.x, player.y, 19, 0xe8b85e);
-    this.playerMarker.setStrokeStyle(4, 0xffe1a1);
+    this.playerMarker = this.add
+      .image(player.x, player.y, "survivor")
+      .setDisplaySize(58, 58)
+      .setDepth(3);
     layer.add(this.playerMarker);
 
-    const resourceColors: Record<ResourceKind, number> = {
-      tree: 0x4f7d4b,
-      stone: 0x89918d,
-      "ground-item": 0xb45168,
-    };
     for (const resource of FOREST.resources) {
       if (
         this.interactionController.getResourceAt(resource.coordinate) ===
@@ -533,20 +799,22 @@ export class WorldScene extends Phaser.Scene {
         continue;
       }
       const center = gridToWorldCenter(resource.coordinate);
-      const forageColor =
-        resource.rewardId === "item.fiber"
-          ? 0xb59b68
-          : resource.rewardId === "item.herb"
-            ? 0x6fa88b
-            : resourceColors[resource.kind];
+      const texture =
+        resource.kind === "tree"
+          ? "tree"
+          : resource.kind === "stone"
+            ? "stone"
+            : resource.rewardId === "item.herb"
+              ? "herb"
+              : resource.rewardId === "item.blackwater_moss"
+                ? "herb"
+              : "berry";
       const marker = this.add
-        .circle(
-          center.x,
-          center.y,
-          resource.kind === "ground-item" ? 13 : 20,
-          forageColor,
-        )
-        .setStrokeStyle(3, 0xd8dfc3);
+        .image(center.x, center.y, texture)
+        .setDisplaySize(
+          resource.kind === "ground-item" ? 46 : 58,
+          resource.kind === "ground-item" ? 46 : 58,
+        );
       layer.add(marker);
       this.resourceMarkers.set(resource.id, marker);
     }
@@ -555,22 +823,30 @@ export class WorldScene extends Phaser.Scene {
       if (this.defeatedThreatIds.includes(threat.id)) continue;
       const center = gridToWorldCenter(threat.coordinate);
       const marker = this.add
-        .circle(
+        .image(
           center.x,
           center.y,
-          18,
-          threat.enemyId === "enemy.wolf" ? 0x9a6a4d : 0x704a78,
+          threat.enemyId === "enemy.wolf" ||
+          threat.enemyId === "enemy.boar" ||
+          threat.enemyId === "enemy.mire_stalker"
+            ? "wolf"
+            : "spider",
         )
-        .setStrokeStyle(4, 0xe9b8a4);
+        .setDisplaySize(58, 58);
       layer.add(marker);
       this.threatMarkers.set(threat.id, marker);
     }
 
-    const poiStyles: Record<ForestPoiId, { color: number; label: string }> = {
-      "poi.abandoned_camp": { color: 0xc18b50, label: "CAMP" },
-      "poi.mira_event": { color: 0x5a9fa1, label: "MIRA" },
-      "poi.mini_cave": { color: 0x705b88, label: "CAVE" },
-      "poi.echo_site": { color: 0x9b75b5, label: "ECHO" },
+    const poiStyles: Record<ForestPoiId, { texture: string; label: string }> = {
+      "poi.abandoned_camp": { texture: "camp", label: "CAMP" },
+      "poi.mira_event": { texture: "mira", label: "MIRA" },
+      "poi.ash_shrine": { texture: "echo", label: "ASH SHRINE" },
+      "poi.sunken_archive": { texture: "camp", label: "ARCHIVE" },
+      "poi.mini_cave": {
+        texture: "cave",
+        label: canAdvanceRegion(this.currentRegionIndex) ? "TRAVEL" : "CAVE",
+      },
+      "poi.echo_site": { texture: "echo", label: "ECHO" },
     };
     for (const poi of FOREST.pois) {
       if (poi.id === "poi.echo_site" && this.activeEcho === undefined) {
@@ -579,10 +855,10 @@ export class WorldScene extends Phaser.Scene {
       const center = gridToWorldCenter(poi.coordinate);
       const style = poiStyles[poi.id];
       const marker = this.add
-        .rectangle(center.x, center.y, 46, 46, style.color)
-        .setStrokeStyle(3, 0xf0dfb3);
+        .image(center.x, center.y - 4, style.texture)
+        .setDisplaySize(62, 62);
       const label = this.add
-        .text(center.x, center.y, style.label, {
+        .text(center.x, center.y + 22, style.label, {
           color: "#fff6dc",
           fontFamily: "system-ui, sans-serif",
           fontSize: "10px",
@@ -614,17 +890,24 @@ export class WorldScene extends Phaser.Scene {
       HUD_HEIGHT,
       0x101917,
     );
-    const hudTitle = this.add.text(24, 18, "EMBER • FOREST", {
+    const hudTitle = this.add.text(
+      24,
+      18,
+      `EMBER • LOOP ${this.persistedMeta.loopNumber} • R${
+        this.currentRegionIndex + 1
+      }/${REGION_ROUTE.length}`,
+      {
       color: "#e8d9ac",
       fontFamily: "system-ui, sans-serif",
-      fontSize: "22px",
+      fontSize: scaledFontSize(20),
       fontStyle: "bold",
-    });
+      },
+    );
     this.saveStatusLabel = this.add
       .text(GAME_WIDTH - 24, 21, "SAVED", {
         color: "#71867b",
         fontFamily: "system-ui, sans-serif",
-        fontSize: "12px",
+        fontSize: scaledFontSize(12),
         fontStyle: "bold",
       })
       .setOrigin(1, 0);
@@ -636,7 +919,7 @@ export class WorldScene extends Phaser.Scene {
       .text(306, 29, "MENU", {
         color: "#a9bbb1",
         fontFamily: "system-ui, sans-serif",
-        fontSize: "12px",
+        fontSize: scaledFontSize(12),
         fontStyle: "bold",
       })
       .setOrigin(0.5);
@@ -646,7 +929,7 @@ export class WorldScene extends Phaser.Scene {
     this.hudStatus = this.add.text(24, 51, "HP 100   ◇ NOURISHED   DAY 1 • 08:00", {
       color: "#a9bbb1",
       fontFamily: "system-ui, sans-serif",
-      fontSize: "15px",
+      fontSize: scaledFontSize(15),
     });
     this.bagLabel = this.add
       .text(
@@ -656,7 +939,7 @@ export class WorldScene extends Phaser.Scene {
         {
         color: "#a9bbb1",
         fontFamily: "system-ui, sans-serif",
-        fontSize: "15px",
+        fontSize: scaledFontSize(15),
         },
       )
       .setOrigin(1, 0);
@@ -673,7 +956,7 @@ export class WorldScene extends Phaser.Scene {
     this.contextLabel = this.add.text(24, trayY + 22, "แตะช่องในแผนที่เพื่อสำรวจ", {
       color: "#d5dfd8",
       fontFamily: "system-ui, sans-serif",
-      fontSize: "20px",
+      fontSize: scaledFontSize(20),
     });
     this.actionButton = this.add
       .rectangle(414, trayY + 56, 164, 64, 0x8c6a31)
@@ -682,7 +965,7 @@ export class WorldScene extends Phaser.Scene {
       .text(414, trayY + 56, "", {
         color: "#fff4d4",
         fontFamily: "system-ui, sans-serif",
-        fontSize: "17px",
+        fontSize: scaledFontSize(17),
         fontStyle: "bold",
       })
       .setOrigin(0.5);
@@ -718,6 +1001,7 @@ export class WorldScene extends Phaser.Scene {
       } else {
         this.contextMode = "none";
         this.selectedThreatId = undefined;
+        this.echoPreviewed = false;
         this.updateContext(this.interactionController.cancelSelection());
       }
     });
@@ -809,7 +1093,7 @@ export class WorldScene extends Phaser.Scene {
       targets: this.playerMarker,
       x: center.x,
       y: center.y,
-      duration: 130,
+      duration: this.preferences.reducedMotion ? 0 : 130,
       ease: "Linear",
       onUpdate: () => {
         if (this.playerMarker !== undefined) {
@@ -826,9 +1110,39 @@ export class WorldScene extends Phaser.Scene {
             this.setContextControls("ช่วย MIRA", true);
             return;
           }
+          if (this.selectedRegionalPoiId !== undefined) {
+            const event = regionalEventForPoi(this.selectedRegionalPoiId);
+            const resolved = this.keyEvents.includes(event.eventId);
+            this.contextLabel?.setText(
+              `${event.title}\n${resolved ? "สำรวจแล้วในลูปนี้" : "พร้อมตรวจสอบ"}`,
+            );
+            this.setContextControls(resolved ? null : "สำรวจ", !resolved);
+            return;
+          }
           if (this.caveSelected) {
-            this.contextLabel?.setText("Mini Cave\nพร้อมเข้าสำรวจ 3–5 ห้อง");
-            this.setContextControls("เข้าถ้ำ", true);
+            const travelling = canAdvanceRegion(this.currentRegionIndex);
+            const travel = travelling
+              ? this.currentTravelSummary()
+              : null;
+            const readiness = this.currentRegionReadiness();
+            const missing = readiness.objectives
+              .filter((objective) => !objective.complete)
+              .map((objective) => objective.label);
+            this.contextLabel?.setText(
+              !readiness.ready
+                ? `REGION OBJECTIVES\n${missing.join(" • ")}`
+                : travelling
+                ? `TRAVEL • ${travel!.risk.toUpperCase()} • ${
+                    travel!.minutes
+                  } นาที\n${travel!.warnings.join(" • ") || "Supply พร้อม"}`
+                : "Mini Cave\nพร้อมเข้าสำรวจ 3–5 ห้อง",
+            );
+            this.setContextControls(
+              travelling
+                ? `ไป ${regionDisplayName(this.currentRegionIndex + 1)}`
+                : "เข้าถ้ำ",
+              readiness.ready && (travelling ? travel!.allowed : true),
+            );
             return;
           }
           if (this.echoSelected && this.activeEcho !== undefined) {
@@ -914,12 +1228,26 @@ export class WorldScene extends Phaser.Scene {
       void this.beginCave();
       return;
     }
+    if (
+      this.contextMode === "regional-event" &&
+      this.selectedRegionalPoiId !== undefined
+    ) {
+      this.openRegionalEventDecision();
+      return;
+    }
     if (this.contextMode === "echo" && this.activeEcho !== undefined) {
       const result = this.echoes.inspectAndConsume(
         this.buildSaveData(),
         this.activeEcho.id,
       );
-      this.persistedMeta = structuredClone(result.state.meta);
+      if (!this.echoPreviewed) {
+        this.echoPreviewed = true;
+        this.contextLabel?.setText(
+          `${result.text}\nกดรับเพื่อเก็บของจาก Echo`,
+        );
+        this.setContextControls("รับ ECHO", true);
+        return;
+      }
       const recovered =
         result.echo.item === null
           ? { ok: true as const }
@@ -927,11 +1255,15 @@ export class WorldScene extends Phaser.Scene {
               result.echo.item.itemId,
               result.echo.item.amount,
             );
-      this.contextLabel?.setText(
-        recovered.ok
-          ? result.text
-          : `${result.text}\nกระเป๋าเต็ม ของเดิมสลายไป`,
-      );
+      if (!recovered.ok) {
+        this.contextLabel?.setText(
+          `${result.text}\nกระเป๋าเต็ม • Echo ยังอยู่ เก็บใหม่ได้หลังเคลียร์พื้นที่`,
+        );
+        this.setContextControls("รับ ECHO", true);
+        return;
+      }
+      this.persistedMeta = structuredClone(result.state.meta);
+      this.contextLabel?.setText(result.text);
       this.bagLabel?.setText(
         `BAG ${this.inventory.usedSlots}/${this.inventory.capacity}`,
       );
@@ -939,6 +1271,7 @@ export class WorldScene extends Phaser.Scene {
       this.unlockRelic("relic.ancient_compass");
       this.activeEcho = undefined;
       this.echoSelected = false;
+      this.echoPreviewed = false;
       this.contextMode = "none";
       this.setContextControls(null, false);
       this.queueSave("important-loot");
@@ -1004,7 +1337,8 @@ export class WorldScene extends Phaser.Scene {
 
   private refreshHud(): void {
     const survival = this.survival.snapshot;
-    const weather = weatherAt(
+    const weather = biomeHazardAt(
+      FOREST.biomeId,
       this.clock.totalMinutes,
       this.buildTags.includes("campfire"),
     );
@@ -1012,14 +1346,231 @@ export class WorldScene extends Phaser.Scene {
       `HP ${Math.ceil(survival.health)}   ${nourishmentStatusLabel(
         this.survival.stage,
       )} ${survival.nourishment.toFixed(1)}   ${formatCalendarTime(this.clock.calendar)}\n${weather.label}${
-        weather.exposureWarning === null
+        weather.warning === null
           ? ""
-          : ` • ${weather.exposureWarning}`
+          : ` • ${weather.warning}`
       }`,
     );
   }
 
+  private applyRegionalHazard(minutes: number): void {
+    const hazard = biomeHazardAt(
+      FOREST.biomeId,
+      this.clock.totalMinutes,
+      this.buildTags.includes("campfire"),
+    );
+    const damage = hazardDamage(hazard, minutes);
+    if (damage <= 0) return;
+    this.survival.applyDamage(damage);
+    const eventId = `survived_${hazard.id.replaceAll("-", "_")}`;
+    if (!this.keyEvents.includes(eventId)) this.keyEvents.push(eventId);
+  }
+
+  private openRegionalEventDecision(): void {
+    if (this.selectedRegionalPoiId === undefined) return;
+    const event = regionalEventForPoi(this.selectedRegionalPoiId);
+    if (this.keyEvents.includes(event.eventId)) {
+      this.contextLabel?.setText(`${event.title} • Already resolved`);
+      this.setContextControls(null, false);
+      return;
+    }
+    if (event.choices.length === 0) {
+      this.resolveRegionalEvent();
+      return;
+    }
+    this.closeOverlay();
+    this.overlayOpen = true;
+    this.addOverlayFrame(event.title);
+    const body = this.add.text(
+      44,
+      165,
+      [
+        event.prompt,
+        "",
+        ...event.choices.flatMap((choice) => [
+          choice.label,
+          choice.description,
+          `Reward: ${choice.rewards
+            .map(
+              (reward) =>
+                `${itemRegistry.get(reward.itemId).name} ×${reward.amount}`,
+            )
+            .join(" • ")}`,
+          `Cost: ${
+            [
+              choice.healthCost > 0 ? `HP ${choice.healthCost}` : "",
+              choice.minutesCost > 0 ? `${choice.minutesCost} MIN` : "",
+            ]
+              .filter(Boolean)
+              .join(" • ") || "NONE"
+          }`,
+          `Projected damage: ${this.regionalChoiceProjectedDamage(choice)}`,
+          "",
+        ]),
+      ].join("\n"),
+      {
+        color: "#c9d7cf",
+        fontFamily: "system-ui, sans-serif",
+        fontSize: "17px",
+        lineSpacing: 6,
+        wordWrap: { width: 448 },
+      },
+    );
+    this.overlayObjects.push(body);
+    this.uiLayer?.add(body);
+    event.choices.forEach((choice, index) => {
+      this.addOverlayAction(
+        270,
+        690 + index * 78,
+        466,
+        choice.label,
+        canChooseRegionalEvent(
+          choice,
+          this.survival.snapshot.health,
+          this.regionalChoiceProjectedDamage(choice),
+        ),
+        () => this.resolveRegionalEventChoice(choice.id),
+      );
+    });
+  }
+
+  private resolveRegionalEventChoice(choiceId: string): void {
+    if (this.selectedRegionalPoiId === undefined) return;
+    const event = regionalEventForPoi(this.selectedRegionalPoiId);
+    if (this.keyEvents.includes(event.eventId)) {
+      this.closeOverlay();
+      return;
+    }
+    const choice = regionalEventChoice(event, choiceId);
+    if (choice === undefined) return;
+    if (
+      !canChooseRegionalEvent(
+        choice,
+        this.survival.snapshot.health,
+        this.regionalChoiceProjectedDamage(choice),
+      )
+    ) {
+      this.closeOverlay();
+      this.contextLabel?.setText(
+        `${event.title} • HP ต่ำเกินไปสำหรับตัวเลือกนี้`,
+      );
+      return;
+    }
+    const reward = this.inventory.transact([], choice.rewards);
+    if (!reward.ok) {
+      this.closeOverlay();
+      this.contextLabel?.setText(`${event.title} • Bag full. Clear space first.`);
+      return;
+    }
+    if (choice.healthCost > 0) {
+      this.survival.applyDamage(choice.healthCost);
+    }
+    if (choice.minutesCost > 0) {
+      this.clock.advance(choice.minutesCost, "regional-event");
+    }
+    this.keyEvents.push(event.eventId, `chose_${choice.id}`);
+    this.closeOverlay();
+    this.contextLabel?.setText(choice.message);
+    this.bagLabel?.setText(
+      `BAG ${this.inventory.usedSlots}/${this.inventory.capacity}`,
+    );
+    this.setContextControls(null, false);
+    this.queueSave("important-loot");
+  }
+
+  private regionalChoiceProjectedDamage(
+    choice: RegionalEventChoice,
+  ): number {
+    return this.projectedTimedDamage(
+      choice.minutesCost,
+      "regional-event",
+    );
+  }
+
+  private projectedTimedDamage(
+    minutes: number,
+    reason: TimeAdvanceReason,
+    biomeId: BiomeId = FOREST.biomeId,
+  ): number {
+    if (minutes <= 0) return 0;
+    const hazard = biomeHazardAt(
+      biomeId,
+      this.clock.totalMinutes + minutes,
+      this.buildTags.includes("campfire"),
+    );
+    return (
+      hazardDamage(hazard, minutes) +
+      projectedCriticalDamage(
+        this.survival.snapshot,
+        minutes,
+        reason,
+      )
+    );
+  }
+
+  private canSurviveTravelOption(
+    option: ReturnType<typeof travelRouteOptions>[number],
+  ): boolean {
+    const encounter = travelEncounter({
+      runSeed: this.persistedRun?.seed ?? forestSeed,
+      fromRegionIndex: this.currentRegionIndex,
+      routeId: option.id,
+    });
+    const minutes = Math.max(
+      1,
+      option.minutes + encounter.extraMinutes,
+    );
+    return (
+      this.survival.snapshot.health >
+      this.projectedTimedDamage(
+        minutes,
+        "travel",
+        REGION_ROUTE[this.currentRegionIndex + 1]?.biomeId ??
+          FOREST.biomeId,
+      )
+    );
+  }
+
+  private resolveRegionalEvent(): void {
+    if (this.selectedRegionalPoiId === undefined) return;
+    const event = regionalEventForPoi(this.selectedRegionalPoiId);
+    if (this.keyEvents.includes(event.eventId)) {
+      this.contextLabel?.setText(`${event.title} • สำรวจแล้วในลูปนี้`);
+      this.setContextControls(null, false);
+      return;
+    }
+    const reward = this.inventory.transact([], event.rewards);
+    if (!reward.ok) {
+      this.contextLabel?.setText(
+        `${event.title} • กระเป๋าเต็ม ต้องจัดพื้นที่ก่อน`,
+      );
+      return;
+    }
+    this.keyEvents.push(event.eventId);
+    this.contextLabel?.setText(event.message);
+    this.bagLabel?.setText(
+      `BAG ${this.inventory.usedSlots}/${this.inventory.capacity}`,
+    );
+    this.setContextControls(null, false);
+    this.queueSave("important-loot");
+  }
+
   private async beginCave(): Promise<void> {
+    const readiness = this.currentRegionReadiness();
+    if (!readiness.ready) {
+      this.contextLabel?.setText(
+        `ยังออกจาก Region ไม่ได้\n${readiness.objectives
+          .filter((objective) => !objective.complete)
+          .map((objective) => `• ${objective.label}`)
+          .join("\n")}`,
+      );
+      this.setContextControls(null, false);
+      return;
+    }
+    if (canAdvanceRegion(this.currentRegionIndex)) {
+      this.openTravelDecision();
+      return;
+    }
     this.saveStatusLabel?.setText("SAVING…").setColor("#d7b66d");
     const recordedEntry = !this.keyEvents.includes("entered_cave");
     if (recordedEntry) {
@@ -1028,6 +1579,13 @@ export class WorldScene extends Phaser.Scene {
     try {
       await this.saves.save("combat-start", this.buildSaveData());
       const survival = this.survival.snapshot;
+      const routeConsequence = resolveRouteConsequence({
+        runSeed: this.persistedRun?.seed ?? forestSeed,
+        regionProgress: this.buildSaveData().run?.world.regionProgress ?? [],
+        buildTags: this.buildTags,
+        keyEvents: this.keyEvents,
+        miraRecruited: this.mira.snapshot.status === "recruited",
+      });
       this.saveStatusLabel?.setText("SAVED").setColor("#7fae96");
       this.scene.start("cave", {
         inventory: this.inventory.snapshot(),
@@ -1036,9 +1594,14 @@ export class WorldScene extends Phaser.Scene {
           nourishment: survival.nourishment,
           arrows: this.inventory.quantity("item.arrow"),
           bandages: this.inventory.quantity("item.bandage"),
+          antidotes: this.inventory.quantity("item.mire_antidote"),
         },
         equippedWeaponId: this.equippedWeaponId,
         relicIds: this.relicIds,
+        caveSeed: forestSeed,
+        caveVariantId: routeConsequence.caveVariantId,
+        routeEntryReward: routeConsequence.entryReward,
+        routeReason: routeConsequence.reason,
       });
     } catch {
       if (recordedEntry) {
@@ -1053,6 +1616,238 @@ export class WorldScene extends Phaser.Scene {
         "เข้าถ้ำไม่ได้ • ต้องบันทึกลูปให้สำเร็จก่อน",
       );
     }
+  }
+
+  private openTravelDecision(): void {
+    const supply = this.currentTravelSupply();
+    const options = travelRouteOptions(this.currentRegionIndex, supply);
+    const runSeed = this.persistedRun?.seed ?? forestSeed;
+    this.closeOverlay();
+    this.overlayOpen = true;
+    this.addOverlayFrame("CHOOSE TRAVEL ROUTE");
+    const destination = regionDisplayName(this.currentRegionIndex + 1);
+    const body = this.add.text(
+      44,
+      155,
+      [
+        `DESTINATION: ${destination}`,
+        "",
+        ...options.flatMap((option) => {
+          const encounter = travelEncounter({
+            runSeed,
+            fromRegionIndex: this.currentRegionIndex,
+            routeId: option.id,
+          });
+          const minutes = Math.max(
+            1,
+            option.minutes + encounter.extraMinutes,
+          );
+          return [
+            `${option.id.toUpperCase()} • ${option.risk.toUpperCase()} • ${option.minutes} MIN`,
+            `${option.description}${option.berryCost > 0 ? ` • BERRY ×${option.berryCost}` : ""}`,
+            `OMEN: ${encounter.title} • ${minutes} MIN TOTAL`,
+            `PROJECTED DMG: ${this.projectedTimedDamage(
+              minutes,
+              "travel",
+              REGION_ROUTE[this.currentRegionIndex + 1]?.biomeId ??
+                FOREST.biomeId,
+            )}`,
+            option.allowed
+              ? option.warnings.join(" • ") || "Supply พร้อม"
+              : "ยังใช้เส้นทางนี้ไม่ได้",
+            "",
+          ];
+        }),
+      ].join("\n"),
+      {
+        color: "#c9d7cf",
+        fontFamily: "system-ui, sans-serif",
+        fontSize: "17px",
+        lineSpacing: 6,
+        wordWrap: { width: 448 },
+      },
+    );
+    this.overlayObjects.push(body);
+    this.uiLayer?.add(body);
+    const direct = options.find((option) => option.id === "direct")!;
+    const safe = options.find((option) => option.id === "safe")!;
+    const directAllowed =
+      direct.allowed && this.canSurviveTravelOption(direct);
+    const safeAllowed = safe.allowed && this.canSurviveTravelOption(safe);
+    this.addOverlayAction(270, 670, 466, "DIRECT ROUTE", directAllowed, () => {
+      void this.advanceRegion("direct");
+    });
+    this.addOverlayAction(
+      270,
+      748,
+      466,
+      "SAFE TRAIL • BERRY ×1",
+      safeAllowed,
+      () => {
+        void this.advanceRegion("safe");
+      },
+    );
+  }
+
+  private async advanceRegion(routeId: TravelRouteId): Promise<void> {
+    const options = travelRouteOptions(
+      this.currentRegionIndex,
+      this.currentTravelSupply(),
+    );
+    const travel = options.find((option) => option.id === routeId)!;
+    if (!travel.allowed) {
+      this.contextLabel?.setText(
+        `เดินทางไม่ได้ • ${travel.warnings.join(" • ")}\nต้องมี HP มากกว่า 15 และ Nourishment มากกว่า 5`,
+      );
+      this.setContextControls(null, false);
+      return;
+    }
+    if (!this.canSurviveTravelOption(travel)) {
+      this.closeOverlay();
+      this.contextLabel?.setText(
+        "เส้นทางนี้อันตรายถึงตายหลังรวมเวลาและสภาพอากาศ",
+      );
+      return;
+    }
+    const previousIndex = this.currentRegionIndex;
+    const previousPosition = { ...this.worldController.playerPosition };
+    const previousGathered = [
+      ...this.interactionController.gatheredResourceIds,
+    ];
+    const previousDefeated = [...this.defeatedThreatIds];
+    const previousRegionProgress = structuredClone(this.regionProgress);
+    const previousKeyEvents = [...this.keyEvents];
+    const previousMinutes = this.clock.totalMinutes;
+    const previousSurvival = { ...this.survival.snapshot };
+    const previousInventory = this.inventory.snapshot();
+    if (travel.berryCost > 0) {
+      this.inventory.remove("item.berry", travel.berryCost);
+    }
+    const runSeed = this.persistedRun?.seed ?? forestSeed;
+    const encounter = travelEncounter({
+      runSeed,
+      fromRegionIndex: previousIndex,
+      routeId,
+    });
+    const encounterReward = this.inventory.transact([], encounter.rewards);
+    const current = createRegionProgress(
+      runSeed,
+      this.currentRegionIndex,
+      this.interactionController.gatheredResourceIds,
+      this.defeatedThreatIds,
+    );
+    this.regionProgress = [
+      ...this.regionProgress.filter(
+        (region) => region.regionId !== current.regionId,
+      ),
+      current,
+    ];
+    const nextIndex = this.currentRegionIndex + 1;
+    const nextRegion = REGION_ROUTE[nextIndex];
+    if (nextRegion === undefined) return;
+    this.currentRegionIndex = nextIndex;
+    configureForest(regionSeed(runSeed, nextIndex), nextRegion.biomeId);
+    this.interactionController = new ContextInteractionController(
+      FOREST.resources,
+      this.inventory,
+      this.clock,
+    );
+    const savedNext = this.regionProgress.find(
+      (region) => region.regionId === nextRegion.id,
+    );
+    this.interactionController.restoreGathered(
+      savedNext?.gatheredResourceIds ?? [],
+    );
+    this.defeatedThreatIds = [...(savedNext?.defeatedThreatIds ?? [])];
+    this.worldController.restorePosition(PLAYER_START);
+    this.clock.advance(
+      Math.max(1, travel.minutes + encounter.extraMinutes),
+      "travel",
+    );
+    this.keyEvents.push(
+      `travelled_${current.regionId.replace("region.", "")}_to_${nextRegion.id.replace(
+        "region.",
+        "",
+      )}_${routeId}_${travel.risk}`,
+    );
+    this.keyEvents.push(`entered_${nextRegion.id.replace("region.", "")}`);
+    this.keyEvents.push(
+      `travel_event_${encounter.id.replaceAll("-", "_")}${
+        encounterReward.ok ? "" : "_missed"
+      }`,
+    );
+    const nextState = this.buildSaveData();
+    this.saveStatusLabel?.setText("SAVING…").setColor("#d7b66d");
+    try {
+      await this.saves.save("region-change", nextState);
+      this.scene.restart({
+        restoredState: nextState,
+        travelMessage: `${encounter.title} • ${encounter.message}`,
+      });
+    } catch {
+      this.currentRegionIndex = previousIndex;
+      this.regionProgress = previousRegionProgress;
+      this.keyEvents = previousKeyEvents;
+      configureForest(
+        regionSeed(runSeed, previousIndex),
+        REGION_ROUTE[previousIndex]!.biomeId,
+      );
+      this.interactionController = new ContextInteractionController(
+        FOREST.resources,
+        this.inventory,
+        this.clock,
+      );
+      this.interactionController.restoreGathered(previousGathered);
+      this.defeatedThreatIds = previousDefeated;
+      this.worldController.restorePosition(previousPosition);
+      this.clock.restore(previousMinutes);
+      this.survival.restore(previousSurvival);
+      this.inventory.restore(previousInventory);
+      this.closeOverlay();
+      this.contextLabel?.setText(
+        "เปลี่ยน Region ไม่สำเร็จ • กรุณาลองอีกครั้ง",
+      );
+      this.saveStatusLabel?.setText("SAVE FAILED").setColor("#d27a72");
+    }
+  }
+
+  private currentTravelSummary() {
+    return summarizeTravel(
+      this.currentRegionIndex,
+      this.currentTravelSupply(),
+    );
+  }
+
+  private currentTravelSupply() {
+    const survival = this.survival.snapshot;
+    const hazard = biomeHazardAt(
+      FOREST.biomeId,
+      this.clock.totalMinutes,
+      this.buildTags.includes("campfire"),
+    );
+    return {
+      health: survival.health,
+      nourishment: survival.nourishment,
+      berries: this.inventory.quantity("item.berry"),
+      bandages: this.inventory.quantity("item.bandage"),
+      hazardSeverity: hazard.severity,
+      hazardLabel: hazard.warning ?? hazard.label,
+    };
+  }
+
+  private currentRegionReadiness() {
+    const runSeed = this.persistedRun?.seed ?? forestSeed;
+    return regionReadiness({
+      regionIndex: this.currentRegionIndex,
+      progress: createRegionProgress(
+        runSeed,
+        this.currentRegionIndex,
+        this.interactionController.gatheredResourceIds,
+        this.defeatedThreatIds,
+      ),
+      keyEvents: this.keyEvents,
+      miraStatus: this.mira.snapshot.status,
+    });
   }
 
   private async beginForestCombat(threatId: string): Promise<void> {
@@ -1125,13 +1920,26 @@ export class WorldScene extends Phaser.Scene {
   private buildSaveData(): GameSaveData {
     const survival = this.survival.snapshot;
     const mira = this.mira.snapshot;
+    const runSeed = this.persistedRun?.seed ?? forestSeed;
+    const currentProgress = createRegionProgress(
+      runSeed,
+      this.currentRegionIndex,
+      this.interactionController.gatheredResourceIds,
+      this.defeatedThreatIds,
+    );
+    const regionProgress = [
+      ...this.regionProgress.filter(
+        (region) => region.regionId !== currentProgress.regionId,
+      ),
+      currentProgress,
+    ];
     return {
       schemaVersion: 1,
       savedAt: new Date().toISOString(),
       meta: structuredClone(this.persistedMeta),
       run: {
         runId: this.persistedRun?.runId ?? "run-ember-demo-001",
-        seed: this.persistedRun?.seed ?? FOREST_SEED,
+        seed: this.persistedRun?.seed ?? forestSeed,
         status: "active",
         gameMinutes: this.clock.totalMinutes,
         player: {
@@ -1142,11 +1950,11 @@ export class WorldScene extends Phaser.Scene {
           equippedWeaponId: this.equippedWeaponId,
         },
         world: {
-          currentRegionId:
-            this.persistedRun?.world.currentRegionId ??
-            "region.temperate_forest",
+          currentRegionId: REGION_ROUTE[this.currentRegionIndex]!.id,
+          currentRegionIndex: this.currentRegionIndex,
+          regionProgress,
           random: {
-            ...(this.persistedRun?.world.random ?? FOREST_RANDOM.snapshot),
+            ...(this.persistedRun?.world.random ?? forestRandom.snapshot),
           },
           gatheredResourceIds: [
             ...this.interactionController.gatheredResourceIds,
@@ -1256,25 +2064,69 @@ export class WorldScene extends Phaser.Scene {
     this.overlayOpen = true;
     this.addOverlayFrame("JOURNAL");
     const mira = this.mira.snapshot;
+    const save = this.buildSaveData();
+    const route = projectRouteJournal({
+      currentRegionIndex: this.currentRegionIndex,
+      regionProgress: save.run?.world.regionProgress ?? [],
+      keyEvents: this.keyEvents,
+    });
+    const caveForecast = resolveRouteConsequence({
+      runSeed: save.run?.seed ?? forestSeed,
+      regionProgress: save.run?.world.regionProgress ?? [],
+      buildTags: this.buildTags,
+      keyEvents: this.keyEvents,
+      miraRecruited: mira.status === "recruited",
+    });
+    const readiness = this.currentRegionReadiness();
     const objective = !this.buildTags.includes("campfire")
       ? "หา Wood/Stone และสร้าง Campfire"
       : mira.status !== "recruited"
         ? "ตามหาและช่วย Mira"
-        : !this.buildTags.includes("poison")
-          ? "สร้าง Alchemy Station และ Poison Coating"
-          : "เตรียม Supply แล้วสำรวจ Mini Cave";
+        : !["poison", "bleed", "antidote"].some((tag) =>
+              this.buildTags.includes(tag),
+            )
+          ? "สร้าง Poison, Bleed หรือ Antidote build"
+          : canAdvanceRegion(this.currentRegionIndex)
+            ? `เตรียม Supply แล้วเดินทางสู่ ${regionDisplayName(
+                this.currentRegionIndex + 1,
+              )}`
+            : "เตรียม Supply แล้วสำรวจ Mini Cave";
     const relicLines =
       this.relicIds.length === 0
         ? ["ยังไม่พบ Relic"]
         : this.relicIds.map((id) => `• ${relicById(id).name}`);
-    const recentEvents = this.keyEvents.slice(-6).map(
+    const recentEvents = this.keyEvents.slice(-2).map(
       (event) => `• ${event.replaceAll("_", " ")}`,
+    );
+    const previousEnding = campaignEndingIdFromEvents(
+      this.persistedMeta.chronicles?.at(-1)?.keyEvents ?? [],
     );
     const body = this.add.text(
       44,
       160,
       [
         `CURRENT OBJECTIVE\n${objective}`,
+        "",
+        "REGION ROUTE",
+        ...route.entries.map(
+          (region) =>
+            `${region.status === "completed" ? "✓" : region.status === "current" ? "▶" : "○"} ${
+              region.name
+            } • G${region.gathered}/E${region.threatsDefeated}`,
+        ),
+        ...readiness.objectives.map(
+          (objective) =>
+            `  ${objective.complete ? "✓" : "□"} ${objective.label}`,
+        ),
+        `CAVE: ${caveForecast.caveVariantId
+          .replace("cave.", "")
+          .replaceAll("_", " ")
+          .toUpperCase()} • ${caveForecast.reason
+          .replaceAll("-", " ")
+          .toUpperCase()}`,
+        ...(route.travelHistory.length > 0
+          ? [`TRAVEL: ${route.travelHistory.join(" | ")}`]
+          : []),
         "",
         `MIRA: ${mira.status.toUpperCase()} • TRUST ${mira.trust}/3`,
         `BUILD: ${this.buildTags.join(" + ") || "ยังไม่มี"}`,
@@ -1283,7 +2135,9 @@ export class WorldScene extends Phaser.Scene {
         ...relicLines,
         "",
         `CHRONICLES: ${this.persistedMeta.chronicles?.length ?? 0}`,
+        `LAST ENDING: ${previousEnding?.replaceAll("-", " ").toUpperCase() ?? "NONE"}`,
         `LOOP: ${this.persistedMeta.loopNumber} • EMBER ${this.persistedMeta.ember}`,
+        `MAP CODE: ${forestMapCode(forestSeed)}`,
         "",
         "RECENT EVENTS",
         ...(recentEvents.length > 0 ? recentEvents : ["ยังไม่มีเหตุการณ์สำคัญ"]),
@@ -1291,8 +2145,8 @@ export class WorldScene extends Phaser.Scene {
       {
         color: "#c9d7cf",
         fontFamily: "system-ui, sans-serif",
-        fontSize: "17px",
-        lineSpacing: 5,
+        fontSize: "15px",
+        lineSpacing: 3,
         wordWrap: { width: 448 },
       },
     );
@@ -1482,21 +2336,36 @@ export class WorldScene extends Phaser.Scene {
     this.closeOverlay();
     this.overlayOpen = true;
     this.addOverlayFrame("BACKPACK");
-    const lines = this.inventory.snapshot().map(
-      (stack) =>
-        `${stack.itemId.replace("item.", "").toUpperCase()}  ×${stack.amount}`,
-    );
-    const body = this.add.text(
-      52,
-      180,
-      (lines.length > 0 ? lines : ["กระเป๋ายังว่าง"]).join("\n\n"),
-      {
-        color: "#c9d7cf",
-        fontFamily: "system-ui, sans-serif",
-        fontSize: "19px",
-        lineSpacing: 6,
-      },
-    );
+    const rarityColors = {
+      common: "#c9d7cf",
+      uncommon: "#79c7a2",
+      rare: "#d9a7ff",
+    } as const;
+    const stacks = this.inventory.snapshot();
+    const itemLines =
+      stacks.length === 0
+        ? [
+            this.add.text(52, 180, "กระเป๋ายังว่าง", {
+              color: "#c9d7cf",
+              fontFamily: "system-ui, sans-serif",
+              fontSize: "19px",
+            }),
+          ]
+        : stacks.map((stack, index) => {
+            const definition = itemRegistry.get(stack.itemId);
+            return this.add.text(
+              52,
+              150 + index * 38,
+              `[${definition.rarity.toUpperCase()}] ${definition.name.toUpperCase()}  ×${stack.amount}`,
+              {
+                color: rarityColors[definition.rarity],
+                fontFamily: "system-ui, sans-serif",
+                fontSize: "17px",
+                fontStyle:
+                  definition.rarity === "rare" ? "bold" : "normal",
+              },
+            );
+          });
     const equipped = this.add.text(
       52,
       680,
@@ -1508,8 +2377,8 @@ export class WorldScene extends Phaser.Scene {
         fontStyle: "bold",
       },
     );
-    this.overlayObjects.push(body, equipped);
-    this.uiLayer?.add([body, equipped]);
+    this.overlayObjects.push(...itemLines, equipped);
+    this.uiLayer?.add([...itemLines, equipped]);
     const survival = this.survival.snapshot;
     const itemActions = [
       {
@@ -1701,6 +2570,8 @@ export class WorldScene extends Phaser.Scene {
       "recipe.sword": "sword",
       "recipe.bow": "bow",
       "recipe.poison_coating": "poison",
+      "recipe.sharpening_oil": "bleed",
+      "recipe.mire_antidote": "antidote",
     };
     const tag = tagByRecipe[recipeId];
     if (tag !== undefined && !this.buildTags.includes(tag)) {

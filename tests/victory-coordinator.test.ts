@@ -68,6 +68,27 @@ function activeRun(): GameSaveData {
           state: 1,
           cursor: 2,
         },
+        currentRegionIndex: 1,
+        regionProgress: [
+          {
+            regionId: "region.temperate_forest",
+            seed: "victory-seed:region.temperate_forest",
+            gatheredResourceIds: [],
+            defeatedThreatIds: [],
+          },
+          {
+            regionId: "region.ashen_grove",
+            seed: "victory-seed:region.ashen_grove",
+            gatheredResourceIds: [],
+            defeatedThreatIds: [],
+          },
+          {
+            regionId: "region.ruined_wetlands",
+            seed: "victory-seed:region.ruined_wetlands",
+            gatheredResourceIds: [],
+            defeatedThreatIds: [],
+          },
+        ],
       },
       mira: {
         schemaVersion: 1,
@@ -95,7 +116,13 @@ describe("victory completion", () => {
       remainingHealth: 42,
       loot: [{ itemId: "item.venom_gland", amount: 1 }],
       relicIds: ["relic.venomous_heart"],
-      spent: { arrows: 3, bandages: 1, poisonCoatings: 0 },
+      spent: {
+        arrows: 3,
+        bandages: 1,
+        poisonCoatings: 0,
+        sharpeningOils: 0,
+        antidotes: 0,
+      },
     });
 
     expect(summary).toMatchObject({
@@ -118,6 +145,12 @@ describe("victory completion", () => {
     expect(saved.meta.discoveredRelicIds).toEqual([
       "relic.venomous_heart",
     ]);
+    expect(saved.run?.keyEvents).toContain(
+      "completed_route_forest_to_ashen_grove",
+    );
+    expect(saved.run?.keyEvents).toContain(
+      "completed_route_temperate_to_ashen_to_wetlands",
+    );
   });
 
   it("awards victory Ember and prepares the next memory choice", async () => {
@@ -130,12 +163,47 @@ describe("victory completion", () => {
       remainingHealth: 50,
       loot: [],
       relicIds: [],
-      spent: { arrows: 0, bandages: 0, poisonCoatings: 0 },
+      spent: {
+        arrows: 0,
+        bandages: 0,
+        poisonCoatings: 0,
+        sharpeningOils: 0,
+        antidotes: 0,
+      },
     });
     const next = await victory.prepareNextLoop();
     expect(next.run).toBeNull();
     expect(next.meta.loopNumber).toBe(5);
     expect(next.meta.ember).toBe(7);
     expect(next.meta.chronicles).toHaveLength(1);
+  });
+
+  it("records a Bog Colossus victory in the Chronicle", async () => {
+    const storage = new MemoryStorage();
+    const repository = new SaveRepository(storage);
+    const state = activeRun();
+    await repository.save(state);
+    const victory = new VictoryCoordinator(repository);
+    await victory.completeVictory(state, {
+      bossEnemyId: "enemy.bog_colossus",
+      remainingHealth: 18,
+      loot: [],
+      relicIds: [],
+      spent: {
+        arrows: 0,
+        bandages: 0,
+        poisonCoatings: 0,
+        sharpeningOils: 0,
+        antidotes: 1,
+      },
+    });
+    const saved = (await repository.load()).state!;
+    expect(saved.meta.chronicles?.[0]?.causeOfDeathId).toBe(
+      "outcome.bog_colossus_defeated",
+    );
+    expect(saved.run?.keyEvents).toContain("defeated_bog_colossus");
+    expect(saved.run?.keyEvents).toContain(
+      "campaign_ending_loopbreaker",
+    );
   });
 });

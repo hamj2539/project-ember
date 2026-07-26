@@ -7,8 +7,11 @@ const registry = new ItemRegistry(rawItems);
 
 describe("item registry", () => {
   it("loads validated item definitions from JSON", () => {
-    expect(registry.size).toBe(12);
+    expect(registry.size).toBe(16);
     expect(registry.get("item.wood").stackSize).toBe(20);
+    expect(registry.get("item.wolf_fang").rarity).toBe("uncommon");
+    expect(registry.get("item.sharpening_oil").rarity).toBe("rare");
+    expect(registry.get("item.mire_antidote").rarity).toBe("rare");
     expect(() => registry.get("item.unknown")).toThrow("Unknown item ID");
   });
 });

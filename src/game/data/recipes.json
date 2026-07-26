@@ -72,5 +72,27 @@
     "gameMinutes": 20,
     "requiredNpcTags": ["alchemy"],
     "tags": ["poison", "weapon_coating"]
+  },
+  {
+    "id": "recipe.sharpening_oil",
+    "name": "Sharpening Oil",
+    "station": "workbench",
+    "ingredients": [{ "itemId": "item.wolf_fang", "amount": 2 }, { "itemId": "item.stone", "amount": 1 }],
+    "outputs": [{ "itemId": "item.sharpening_oil", "amount": 1 }],
+    "gameMinutes": 20,
+    "tags": ["bleed", "weapon_coating", "melee_build"]
+  },
+  {
+    "id": "recipe.mire_antidote",
+    "name": "Mire Antidote",
+    "station": "alchemy",
+    "ingredients": [
+      { "itemId": "item.blackwater_moss", "amount": 2 },
+      { "itemId": "item.venom_gland", "amount": 1 }
+    ],
+    "outputs": [{ "itemId": "item.mire_antidote", "amount": 2 }],
+    "gameMinutes": 20,
+    "requiredNpcTags": ["alchemy"],
+    "tags": ["antidote", "wetlands_build"]
   }
 ]

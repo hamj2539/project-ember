@@ -1,5 +1,9 @@
 import type { GameSaveData } from "../infrastructure/saveRepository";
 import { SeededRandom } from "../infrastructure/seededRandom";
+import {
+  campaignEndingIdFromEvents,
+  type CampaignEnding,
+} from "./storyCampaign";
 
 export type StartingMemoryId =
   | "memory.survivors_pack"
@@ -43,6 +47,58 @@ export interface MemorySelectionResult {
   spentEmber: number;
 }
 
+export interface LegacyBoon {
+  endingId: CampaignEnding["id"];
+  name: string;
+  items: readonly { itemId: string; amount: number }[];
+}
+
+export function legacyBoonForState(state: GameSaveData): LegacyBoon | null {
+  const endingId = campaignEndingIdFromEvents(
+    state.meta.chronicles?.at(-1)?.keyEvents ?? [],
+  );
+  if (endingId === null) return null;
+  const boons: Record<CampaignEnding["id"], Omit<LegacyBoon, "endingId">> = {
+    "mire-healer": {
+      name: "Clean Water",
+      items: [{ itemId: "item.mire_antidote", amount: 1 }],
+    },
+    "vault-scavenger": {
+      name: "Recovered Kit",
+      items: [
+        { itemId: "item.arrow", amount: 2 },
+        { itemId: "item.bandage", amount: 1 },
+      ],
+    },
+    "ember-bearer": {
+      name: "Ember Edge",
+      items: [{ itemId: "item.sharpening_oil", amount: 1 }],
+    },
+    "ashen-oath": {
+      name: "Hunter's Token",
+      items: [{ itemId: "item.wolf_fang", amount: 1 }],
+    },
+    loopbreaker: {
+      name: "Root's Mercy",
+      items: [{ itemId: "item.berry", amount: 2 }],
+    },
+  };
+  return { endingId, ...boons[endingId] };
+}
+
+export function createLoopSeed(
+  loopNumber: number,
+  campaignSeed = "legacy",
+): string {
+  if (!Number.isInteger(loopNumber) || loopNumber < 1) {
+    throw new Error("Loop number must be a positive integer");
+  }
+  if (campaignSeed.length === 0) {
+    throw new Error("Campaign seed cannot be empty");
+  }
+  return `ember-${campaignSeed}-loop-${loopNumber}`;
+}
+
 export class LegacyController {
   static readonly DEATH_EMBER_REWARD = 3;
 
@@ -84,6 +140,11 @@ export class LegacyController {
     }
     unlocked.add(memoryId);
     const random = new SeededRandom(seed);
+    const legacyBoon = legacyBoonForState(state);
+    const startingItems = [
+      ...definition.startingItems.map((item) => ({ ...item })),
+      ...(legacyBoon?.items.map((item) => ({ ...item })) ?? []),
+    ];
     const next: GameSaveData = {
       ...structuredClone(state),
       savedAt: new Date().toISOString(),
@@ -102,7 +163,7 @@ export class LegacyController {
           coordinate: { x: 7, y: 12 },
           health: 100,
           nourishment: 100,
-          inventory: definition.startingItems.map((item) => ({ ...item })),
+          inventory: startingItems,
         },
         world: {
           currentRegionId: "region.temperate_forest",
@@ -110,7 +171,12 @@ export class LegacyController {
         },
         mira: null,
         buildTags: [...definition.clueTags],
-        keyEvents: [`selected_${memoryId}`],
+        keyEvents: [
+          `selected_${memoryId}`,
+          ...(legacyBoon === null
+            ? []
+            : [`claimed_legacy_boon_${legacyBoon.endingId}`]),
+        ],
       },
     };
     return {

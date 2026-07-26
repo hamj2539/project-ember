@@ -26,9 +26,15 @@ function setup(capacity = 18): {
 
 describe("recipe registry", () => {
   it("loads and validates all vertical-slice recipes from JSON", () => {
-    expect(recipes.size).toBe(8);
-    expect(recipes.all()).toHaveLength(8);
+    expect(recipes.size).toBe(10);
+    expect(recipes.all()).toHaveLength(10);
     expect(recipes.get("recipe.poison_coating").requiredNpcTags).toContain("alchemy");
+    expect(recipes.get("recipe.sharpening_oil").outputs).toEqual([
+      { itemId: "item.sharpening_oil", amount: 1 },
+    ]);
+    expect(recipes.get("recipe.mire_antidote").requiredNpcTags).toContain(
+      "alchemy",
+    );
     expect(() => recipes.get("recipe.unknown")).toThrow("Unknown recipe ID");
   });
 });

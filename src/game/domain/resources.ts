@@ -11,7 +11,8 @@ export interface ResourceNode {
     | "item.stone"
     | "item.berry"
     | "item.fiber"
-    | "item.herb";
+    | "item.herb"
+    | "item.blackwater_moss";
   rewardAmount: number;
   gathered: boolean;
 }

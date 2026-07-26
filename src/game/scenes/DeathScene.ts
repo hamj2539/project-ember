@@ -93,13 +93,18 @@ export class DeathScene extends Phaser.Scene {
     const causeOfDeathId =
       this.sceneData.combatResult?.causeOfDefeatId ??
       "cause.spider_matriarch_venom_cone";
+    const bossEvent = causeOfDeathId.includes("bog_colossus")
+      ? "fought_bog_colossus"
+      : causeOfDeathId.includes("ash_wyrm")
+        ? "fought_ash_wyrm"
+        : "fought_spider_matriarch";
     return this.death.beginDeath(
       state,
       createDeathContextFromRun(
         state,
         causeOfDeathId,
         this.sceneData.encounter === "cave-boss"
-          ? "fought_spider_matriarch"
+          ? bossEvent
           : "fought_forest_enemy",
       ),
     );

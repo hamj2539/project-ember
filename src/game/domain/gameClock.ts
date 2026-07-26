@@ -5,6 +5,8 @@ export type TimeAdvanceReason =
   | "gather"
   | "craft"
   | "combat"
+  | "travel"
+  | "regional-event"
   | "rest";
 
 export interface TimeAdvancedEvent {

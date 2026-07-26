@@ -1,15 +1,43 @@
 import type { GameSaveData, LegacyEcho } from "../infrastructure/saveRepository";
+import { itemRegistry } from "../data/itemRegistry";
+import { SeededRandom } from "../infrastructure/seededRandom";
+import type { InventoryStack } from "./inventory";
+import type { ItemRarity } from "./items";
+
+const ECHO_RARITY_RULES: Record<
+  ItemRarity,
+  { weight: number; maxAmount: number }
+> = {
+  common: { weight: 5, maxAmount: 5 },
+  uncommon: { weight: 3, maxAmount: 2 },
+  rare: { weight: 1, maxAmount: 1 },
+};
 
 export class EchoController {
   recordFromDeadRun(state: GameSaveData): LegacyEcho | null {
     if (state.run === null) return null;
-    const lost = state.run.player.inventory[0];
+    const candidates = state.run.player.inventory.filter(
+      (stack) => stack.amount > 0 && itemRegistry.has(stack.itemId),
+    );
+    const random = new SeededRandom(
+      `echo:${state.run.seed}:${state.run.runId}`,
+    );
+    const lost =
+      candidates.length === 0
+        ? undefined
+        : random.weightedPick(
+            candidates.map((stack) => ({
+              value: stack,
+              weight: ECHO_RARITY_RULES[itemRegistry.get(stack.itemId).rarity]
+                .weight,
+            })),
+          );
     return {
       id: `echo.${state.run.runId}`,
       sourceRunId: state.run.runId,
       sourceLoop: state.meta.loopNumber,
       buildTags: [...(state.run.buildTags ?? [])],
-      item: lost === undefined ? null : { ...lost },
+      item: lost === undefined ? null : rollEchoAmount(lost, random),
       seenInLoop: null,
     };
   }
@@ -45,19 +73,52 @@ export class EchoController {
         ? { ...entry, seenInLoop: state.meta.loopNumber }
         : structuredClone(entry),
     );
-    const build = echo.buildTags.length > 0 ? echo.buildTags.join(" + ") : "unknown build";
+    const recoveredEcho: LegacyEcho = {
+      ...structuredClone(echo),
+      item: normalizeSavedEchoItem(echo),
+    };
+    const build =
+      recoveredEcho.buildTags.length > 0
+        ? recoveredEcho.buildTags.join(" + ")
+        : "unknown build";
     const itemText =
-      echo.item === null
+      recoveredEcho.item === null
         ? "เหลือเพียงร่องรอย"
-        : `พบ ${echo.item.itemId.replace("item.", "")} ×${echo.item.amount}`;
+        : `พบ [${itemRegistry.get(recoveredEcho.item.itemId).rarity.toUpperCase()}] ${recoveredEcho.item.itemId.replace("item.", "")} ×${recoveredEcho.item.amount}`;
     return {
       state: {
         ...structuredClone(state),
         savedAt: new Date().toISOString(),
         meta: { ...structuredClone(state.meta), echoes },
       },
-      echo: structuredClone(echo),
-      text: `ECHO จาก LOOP ${echo.sourceLoop} • ${build}\n${itemText}`,
+      echo: recoveredEcho,
+      text: `ECHO จาก LOOP ${recoveredEcho.sourceLoop} • ${build}\n${itemText}`,
     };
   }
+}
+
+function rollEchoAmount(
+  stack: InventoryStack,
+  random: SeededRandom,
+): InventoryStack {
+  const rule = ECHO_RARITY_RULES[itemRegistry.get(stack.itemId).rarity];
+  return {
+    itemId: stack.itemId,
+    amount: random.integer(1, Math.min(stack.amount, rule.maxAmount)),
+  };
+}
+
+function normalizeSavedEchoItem(echo: LegacyEcho): InventoryStack | null {
+  if (echo.item === null) {
+    return null;
+  }
+  const definition = itemRegistry.get(echo.item.itemId);
+  const maxAmount = ECHO_RARITY_RULES[definition.rarity].maxAmount;
+  if (echo.item.amount <= maxAmount) {
+    return { ...echo.item };
+  }
+  return rollEchoAmount(
+    echo.item,
+    new SeededRandom(`echo-migration:${echo.id}`),
+  );
 }

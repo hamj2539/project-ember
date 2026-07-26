@@ -29,6 +29,35 @@ describe("7 by 8 tactical combat grid", () => {
 });
 
 describe("player and enemy phases", () => {
+  it("turns Sharpening Oil into a distinct Sword Bleed build", () => {
+    const combat = new TacticalCombat({
+      player: {
+        coordinate: { x: 3, y: 2 },
+        weaponId: "item.sword",
+        sharpeningCharges: 3,
+      },
+      enemy: {
+        id: "enemy.wolf",
+        coordinate: { x: 3, y: 1 },
+        health: 30,
+        maxHealth: 30,
+      },
+      blocked: [],
+    });
+
+    expect(combat.attack()).toMatchObject({ ok: true });
+    expect(combat.snapshot.player.sharpeningCharges).toBe(2);
+    expect(combat.snapshot.enemy).toMatchObject({
+      health: 22,
+      bleedStacks: 1,
+    });
+    combat.endTurn();
+    expect(combat.snapshot.enemy).toMatchObject({
+      health: 19,
+      bleedStacks: 0,
+    });
+  });
+
   it("lets Sword Guard reduce a melee hit and counterattack", () => {
     const combat = new TacticalCombat({
       player: {
@@ -208,6 +237,23 @@ describe("Bow line of sight", () => {
 });
 
 describe("combat result", () => {
+  it("uses Mire Antidote to clear all player poison and heal", () => {
+    const combat = new TacticalCombat({
+      player: {
+        health: 70,
+        poisonStacks: 3,
+        antidotes: 1,
+      },
+    });
+    expect(combat.useAntidote()).toMatchObject({ ok: true });
+    expect(combat.snapshot.player).toMatchObject({
+      health: 75,
+      poisonStacks: 0,
+      antidotes: 0,
+      ap: 1,
+    });
+  });
+
   it("returns victory data to the run when the enemy reaches zero HP", () => {
     const combat = new TacticalCombat({
       player: {

@@ -2,8 +2,14 @@ export type FeedbackCue = "confirm" | "gather" | "relic" | "warning";
 
 export class AudioFeedback {
   private context?: AudioContext;
+  private enabled = true;
+
+  setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+  }
 
   play(cue: FeedbackCue): void {
+    if (!this.enabled) return;
     const AudioContextConstructor =
       window.AudioContext ??
       (

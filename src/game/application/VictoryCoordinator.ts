@@ -1,5 +1,6 @@
 import { itemRegistry } from "../data/itemRegistry";
 import { Inventory, type ItemAmount } from "../domain/inventory";
+import { resolveCampaignEnding } from "../domain/storyCampaign";
 import {
   type ChronicleEntry,
   type GameSaveData,
@@ -7,6 +8,10 @@ import {
 } from "../infrastructure/saveRepository";
 
 export interface VictoryContext {
+  bossEnemyId?:
+    | "enemy.spider_matriarch"
+    | "enemy.ash_wyrm"
+    | "enemy.bog_colossus";
   remainingHealth: number;
   loot: readonly ItemAmount[];
   relicIds: readonly string[];
@@ -14,6 +19,8 @@ export interface VictoryContext {
     arrows: number;
     bandages: number;
     poisonCoatings: number;
+    sharpeningOils: number;
+    antidotes: number;
   };
 }
 
@@ -23,6 +30,11 @@ export interface VictorySummary {
   miraRecruited: boolean;
   loot: readonly ItemAmount[];
   gameMinutes: number;
+  campaignEnding: {
+    id: string;
+    title: string;
+    text: string;
+  };
 }
 
 export class VictoryCoordinator {
@@ -50,19 +62,58 @@ export class VictoryCoordinator {
       ["item.arrow", context.spent.arrows],
       ["item.bandage", context.spent.bandages],
       ["item.poison_coating", context.spent.poisonCoatings],
+      ["item.sharpening_oil", context.spent.sharpeningOils],
+      ["item.mire_antidote", context.spent.antidotes],
     ] as const) {
       if (amount > 0) inventory.remove(itemId, amount);
     }
     const createdAt = this.now();
     const keyEvents = [...(state.run.keyEvents ?? [])];
-    if (!keyEvents.includes("defeated_spider_matriarch")) {
-      keyEvents.push("defeated_spider_matriarch");
+    const campaignEnding = resolveCampaignEnding({
+      keyEvents,
+      bossEnemyId: context.bossEnemyId,
+    });
+    const endingEvent = `campaign_ending_${campaignEnding.id}`;
+    if (!keyEvents.includes(endingEvent)) keyEvents.push(endingEvent);
+    const bossKey =
+      context.bossEnemyId === "enemy.ash_wyrm"
+        ? "ash_wyrm"
+        : context.bossEnemyId === "enemy.bog_colossus"
+          ? "bog_colossus"
+          : "spider_matriarch";
+    if (!keyEvents.includes(`defeated_${bossKey}`)) {
+      keyEvents.push(`defeated_${bossKey}`);
+    }
+    const completedRegions =
+      state.run.world.regionProgress?.map((region) => region.regionId) ?? [
+        state.run.world.currentRegionId,
+      ];
+    for (const regionId of completedRegions) {
+      const event = `completed_${regionId.replace("region.", "")}`;
+      if (!keyEvents.includes(event)) keyEvents.push(event);
+    }
+    if (
+      completedRegions.includes("region.temperate_forest") &&
+      completedRegions.includes("region.ashen_grove") &&
+      !keyEvents.includes("completed_route_forest_to_ashen_grove")
+    ) {
+      keyEvents.push("completed_route_forest_to_ashen_grove");
+    }
+    if (
+      completedRegions.includes("region.temperate_forest") &&
+      completedRegions.includes("region.ashen_grove") &&
+      completedRegions.includes("region.ruined_wetlands") &&
+      !keyEvents.includes(
+        "completed_route_temperate_to_ashen_to_wetlands",
+      )
+    ) {
+      keyEvents.push("completed_route_temperate_to_ashen_to_wetlands");
     }
     const chronicle: ChronicleEntry = {
       id: `chronicle.${state.run.runId}`,
       runId: state.run.runId,
       loopNumber: state.meta.loopNumber,
-      causeOfDeathId: "outcome.spider_matriarch_defeated",
+      causeOfDeathId: `outcome.${bossKey}_defeated`,
       buildTags: [...(state.run.buildTags ?? [])],
       miraRecruited: state.run.mira?.status === "recruited",
       keyEvents,
@@ -100,6 +151,7 @@ export class VictoryCoordinator {
       miraRecruited: chronicle.miraRecruited,
       loot: context.loot.map((item) => ({ ...item })),
       gameMinutes: chronicle.gameMinutes,
+      campaignEnding,
     };
   }
 

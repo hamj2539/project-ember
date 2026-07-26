@@ -36,6 +36,130 @@ describe("Spider behavior", () => {
   });
 });
 
+describe("Ashen Grove enemies", () => {
+  it("gives the Boar a heavier adjacent charge", () => {
+    const combat = new TacticalCombat({
+      player: { coordinate: { x: 3, y: 2 } },
+      enemy: {
+        id: "enemy.boar",
+        coordinate: { x: 3, y: 1 },
+        health: 42,
+        maxHealth: 42,
+      },
+    });
+    combat.endTurn();
+    expect(combat.snapshot.player.health).toBe(89);
+  });
+
+  it("makes the Ash Wyrm a stronger solo telegraph boss", () => {
+    const combat = new TacticalCombat({
+      player: { coordinate: { x: 3, y: 3 }, health: 45 },
+      enemy: {
+        id: "enemy.ash_wyrm",
+        coordinate: { x: 3, y: 1 },
+        health: 92,
+        maxHealth: 92,
+      },
+      blocked: [],
+    });
+    combat.endTurn();
+    expect(combat.snapshot.summons).toHaveLength(0);
+    expect(combat.snapshot.telegraph).toMatchObject({
+      actionId: "flame-cone",
+    });
+    expect(combat.endTurn()).toMatchObject({
+      result: {
+        outcome: "defeat",
+        causeOfDefeatId: "cause.ash_wyrm_flame_cone",
+      },
+    });
+  });
+});
+
+describe("Ruined Wetlands enemies", () => {
+  it("makes a survived Miasma Slam apply poison that Antidote clears", () => {
+    const combat = new TacticalCombat({
+      player: {
+        coordinate: { x: 3, y: 3 },
+        health: 100,
+        antidotes: 1,
+      },
+      enemy: {
+        id: "enemy.bog_colossus",
+        coordinate: { x: 3, y: 1 },
+        health: 88,
+        maxHealth: 88,
+      },
+      blocked: [],
+    });
+    combat.endTurn();
+    combat.endTurn();
+    expect(combat.snapshot.player).toMatchObject({
+      health: 56,
+      poisonStacks: 2,
+      antidotes: 1,
+    });
+    expect(combat.useAntidote()).toMatchObject({ ok: true });
+    expect(combat.snapshot.player).toMatchObject({
+      health: 61,
+      poisonStacks: 0,
+      antidotes: 0,
+    });
+  });
+
+  it("makes Bog Colossus telegraph a lethal Miasma Slam without summons", () => {
+    const combat = new TacticalCombat({
+      player: { coordinate: { x: 3, y: 3 }, health: 43 },
+      enemy: {
+        id: "enemy.bog_colossus",
+        coordinate: { x: 3, y: 1 },
+        health: 88,
+        maxHealth: 88,
+      },
+      blocked: [],
+    });
+    combat.endTurn();
+    expect(combat.snapshot.summons).toHaveLength(0);
+    expect(combat.snapshot.telegraph).toMatchObject({
+      actionId: "miasma-slam",
+    });
+    expect(combat.endTurn()).toMatchObject({
+      result: {
+        outcome: "defeat",
+        causeOfDefeatId: "cause.bog_colossus_miasma_slam",
+      },
+    });
+  });
+
+  it("makes the Mire Stalker hit harder than a Wolf", () => {
+    const combat = new TacticalCombat({
+      player: { coordinate: { x: 3, y: 2 } },
+      enemy: {
+        id: "enemy.mire_stalker",
+        coordinate: { x: 3, y: 1 },
+        health: 46,
+        maxHealth: 46,
+      },
+    });
+    combat.endTurn();
+    expect(combat.snapshot.player.health).toBe(91);
+  });
+
+  it("makes the Bog Leech apply poison", () => {
+    const combat = new TacticalCombat({
+      player: { coordinate: { x: 3, y: 2 } },
+      enemy: {
+        id: "enemy.bog_leech",
+        coordinate: { x: 3, y: 1 },
+        health: 38,
+        maxHealth: 38,
+      },
+    });
+    combat.endTurn();
+    expect(combat.snapshot.player.poisonStacks).toBe(1);
+  });
+});
+
 describe("Spider Matriarch behavior", () => {
   function createBossCombat(): TacticalCombat {
     return new TacticalCombat({
@@ -96,5 +220,21 @@ describe("Spider Matriarch behavior", () => {
     first.endTurn();
     second.endTurn();
     expect(first.snapshot).toEqual(second.snapshot);
+  });
+
+  it("applies poison when Venom Cone hits a survivor", () => {
+    const combat = new TacticalCombat({
+      player: { coordinate: { x: 3, y: 3 }, health: 100 },
+      enemy: {
+        id: "enemy.spider_matriarch",
+        coordinate: { x: 3, y: 1 },
+        health: 80,
+        maxHealth: 80,
+      },
+      blocked: [],
+    });
+    combat.endTurn();
+    combat.endTurn();
+    expect(combat.snapshot.player.poisonStacks).toBe(2);
   });
 });

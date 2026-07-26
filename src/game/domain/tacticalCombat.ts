@@ -16,10 +16,16 @@ export type CombatPhase = "player" | "enemy" | "resolved";
 export type EnemyId =
   | "enemy.wolf"
   | "enemy.spider"
+  | "enemy.boar"
+  | "enemy.ember_wraith"
+  | "enemy.mire_stalker"
+  | "enemy.bog_leech"
+  | "enemy.bog_colossus"
+  | "enemy.ash_wyrm"
   | "enemy.spider_matriarch";
 
 export interface TelegraphState {
-  actionId: "venom-cone";
+  actionId: "venom-cone" | "flame-cone" | "miasma-slam";
   tiles: GridCoordinate[];
   createdRound: number;
 }
@@ -39,7 +45,9 @@ export interface TacticalCombatState {
     weaponId: WeaponId;
     arrows: number;
     bandages: number;
+    antidotes: number;
     coatingCharges: number;
+    sharpeningCharges: number;
     poisonStacks: number;
     guarding: boolean;
   };
@@ -49,6 +57,7 @@ export interface TacticalCombatState {
     health: number;
     maxHealth: number;
     poisonStacks: number;
+    bleedStacks: number;
   };
   blocked: GridCoordinate[];
   telegraph: TelegraphState | null;
@@ -112,7 +121,9 @@ export class TacticalCombat {
         weaponId: "item.sword",
         arrows: 5,
         bandages: 1,
+        antidotes: 0,
         coatingCharges: 0,
+        sharpeningCharges: 0,
         poisonStacks: 0,
         guarding: false,
         ...initialState?.player,
@@ -123,6 +134,7 @@ export class TacticalCombat {
         health: 30,
         maxHealth: 30,
         poisonStacks: 0,
+        bleedStacks: 0,
         ...initialState?.enemy,
       },
       blocked: initialState?.blocked?.map((coordinate) => ({ ...coordinate })) ?? [
@@ -184,7 +196,18 @@ export class TacticalCombat {
       if (distance !== 1) {
         return { ok: false, reason: "out-of-range", message: "Sword ต้องอยู่ระยะ 1" };
       }
-      this.state.enemy.health = Math.max(0, this.state.enemy.health - 10);
+      const sharpened = this.state.player.sharpeningCharges > 0;
+      this.state.enemy.health = Math.max(
+        0,
+        this.state.enemy.health - (sharpened ? 8 : 10),
+      );
+      if (sharpened) {
+        this.state.player.sharpeningCharges -= 1;
+        this.state.enemy.bleedStacks = Math.min(
+          3,
+          this.state.enemy.bleedStacks + 1,
+        );
+      }
     } else {
       if (distance < 2 || distance > 5) {
         return { ok: false, reason: "out-of-range", message: "Bow ต้องอยู่ระยะ 2–5" };
@@ -240,6 +263,26 @@ export class TacticalCombat {
     return { ok: true, message: "ใช้ Bandage" };
   }
 
+  useAntidote(): TacticalActionResult {
+    const unavailable = this.requirePlayerAction(ITEM_COST_AP);
+    if (unavailable !== null) return unavailable;
+    if (this.state.player.antidotes < 1) {
+      return { ok: false, reason: "no-item", message: "ไม่มี Mire Antidote" };
+    }
+    this.state.player.antidotes -= 1;
+    const removedStacks = this.state.player.poisonStacks;
+    this.state.player.poisonStacks = 0;
+    this.state.player.health = Math.min(
+      this.state.player.maxHealth,
+      this.state.player.health + 5,
+    );
+    this.spendPlayerAp(ITEM_COST_AP);
+    return {
+      ok: true,
+      message: `ใช้ Mire Antidote • ล้าง Poison ${removedStacks} ชั้น`,
+    };
+  }
+
   guard(): TacticalActionResult {
     const unavailable = this.requirePlayerAction(1);
     if (unavailable !== null) return unavailable;
@@ -285,12 +328,29 @@ export class TacticalCombat {
         return this.resolve("victory");
       }
     }
+    if (this.state.enemy.bleedStacks > 0) {
+      this.state.enemy.health = Math.max(
+        0,
+        this.state.enemy.health - this.state.enemy.bleedStacks * 3,
+      );
+      this.state.enemy.bleedStacks = Math.max(
+        0,
+        this.state.enemy.bleedStacks - 1,
+      );
+      if (this.state.enemy.health === 0) {
+        return this.resolve("victory");
+      }
+    }
     this.state.phase = "enemy";
     return this.resolveEnemyPhase();
   }
 
   private resolveEnemyPhase(): TacticalActionResult {
-    if (this.state.enemy.id === "enemy.spider_matriarch") {
+    if (
+      this.state.enemy.id === "enemy.spider_matriarch" ||
+      this.state.enemy.id === "enemy.ash_wyrm" ||
+      this.state.enemy.id === "enemy.bog_colossus"
+    ) {
       return this.resolveMatriarchPhase();
     }
     const distance = manhattanDistance(
@@ -299,7 +359,19 @@ export class TacticalCombat {
     );
     if (distance === 1) {
       const isSpider = this.state.enemy.id === "enemy.spider";
-      const baseDamage = isSpider ? 5 : 8;
+      const isBoar = this.state.enemy.id === "enemy.boar";
+      const isWraith = this.state.enemy.id === "enemy.ember_wraith";
+      const isMireStalker = this.state.enemy.id === "enemy.mire_stalker";
+      const isBogLeech = this.state.enemy.id === "enemy.bog_leech";
+      const baseDamage = isSpider
+        ? 5
+        : isBoar
+          ? 11
+          : isMireStalker
+            ? 9
+            : isWraith || isBogLeech
+              ? 7
+              : 8;
       const damage = this.state.player.guarding
         ? Math.ceil(baseDamage / 2)
         : baseDamage;
@@ -317,7 +389,7 @@ export class TacticalCombat {
         );
       }
       this.state.player.guarding = false;
-      if (isSpider) {
+      if (isSpider || isWraith || isBogLeech) {
         this.state.player.poisonStacks = Math.min(
           3,
           this.state.player.poisonStacks + 1,
@@ -352,7 +424,15 @@ export class TacticalCombat {
         "defeat",
         this.state.enemy.id === "enemy.spider"
           ? "cause.enemy_spider_bite"
-          : "cause.enemy_wolf_bite",
+          : this.state.enemy.id === "enemy.boar"
+            ? "cause.enemy_boar_charge"
+            : this.state.enemy.id === "enemy.ember_wraith"
+              ? "cause.enemy_ember_wraith"
+              : this.state.enemy.id === "enemy.mire_stalker"
+                ? "cause.enemy_mire_stalker"
+                : this.state.enemy.id === "enemy.bog_leech"
+                  ? "cause.enemy_bog_leech"
+              : "cause.enemy_wolf_bite",
       );
     }
     this.state.round += 1;
@@ -380,6 +460,18 @@ export class TacticalCombat {
   }
 
   private resolveMatriarchPhase(): TacticalActionResult {
+    const ashWyrm = this.state.enemy.id === "enemy.ash_wyrm";
+    const bogColossus = this.state.enemy.id === "enemy.bog_colossus";
+    const telegraphAction: TelegraphState["actionId"] = ashWyrm
+      ? "flame-cone"
+      : bogColossus
+        ? "miasma-slam"
+        : "venom-cone";
+    const telegraphLabel = ashWyrm
+      ? "Flame Cone"
+      : bogColossus
+        ? "Miasma Slam"
+        : "Venom Cone";
     let message = "";
     if (this.state.telegraph !== null) {
       const hit = this.state.telegraph.tiles.some((tile) =>
@@ -390,19 +482,34 @@ export class TacticalCombat {
         this.state.player.health = Math.max(
           0,
           this.state.player.health -
-            (this.state.player.guarding ? 20 : 40),
+            (this.state.player.guarding
+              ? ashWyrm ? 24 : bogColossus ? 22 : 20
+              : ashWyrm ? 48 : bogColossus ? 44 : 40),
         );
-        message = "Venom Cone ระเบิด • ";
+        if (!ashWyrm && this.state.player.health > 0) {
+          this.state.player.poisonStacks = Math.min(
+            3,
+            this.state.player.poisonStacks + 2,
+          );
+        }
+        message = `${telegraphLabel} hits • `;
       } else {
-        message = "หลบ Venom Cone สำเร็จ • ";
+        message = `${telegraphLabel} avoided • `;
       }
       if (this.state.player.health === 0) {
-        return this.resolve("defeat", "cause.spider_matriarch_venom_cone");
+        return this.resolve(
+          "defeat",
+          ashWyrm
+            ? "cause.ash_wyrm_flame_cone"
+            : bogColossus
+              ? "cause.bog_colossus_miasma_slam"
+            : "cause.spider_matriarch_venom_cone",
+        );
       }
       this.state.player.guarding = false;
     }
 
-    if (this.state.summons.length < 2) {
+    if (!ashWyrm && !bogColossus && this.state.summons.length < 2) {
       const spawn = orthogonalNeighbors(this.state.enemy.coordinate).find(
         (coordinate) =>
           isInsideCombatGrid(coordinate) &&
@@ -423,7 +530,7 @@ export class TacticalCombat {
     }
 
     this.state.telegraph = {
-      actionId: "venom-cone",
+      actionId: telegraphAction,
       tiles: createVenomCone(
         this.state.enemy.coordinate,
         this.state.player.coordinate,
@@ -435,7 +542,7 @@ export class TacticalCombat {
     this.state.phase = "player";
     return {
       ok: true,
-      message: `${message}ระวัง Venom Cone รอบถัดไป`,
+      message: `${message}WARNING: ${telegraphLabel} next turn`,
     };
   }
 

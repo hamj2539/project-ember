@@ -50,19 +50,27 @@ npm run build
 ## ระบบที่เล่นได้
 
 - Starting Memory, Ember และหลายลูป
-- ป่าสุ่มแบบ seed, tap-to-move และทรัพยากรที่ไม่เกิดซ้ำหลังโหลด
+- ป่าสุ่มแบบ seed ใหม่ต่อแคมเปญ/ลูป, Map Code, เส้นทางที่รับประกันว่า Content เข้าถึงได้ และทรัพยากรที่ไม่เกิดซ้ำหลังโหลด
 - Wolf และ Spider encounters ในป่า พร้อมบันทึกศัตรูที่กำจัดแล้ว
 - Nourishment, เวลาเกม, Campfire, Camp storage และการพัก
 - สภาพอากาศแบบ deterministic และ Exposure warning
 - Inventory, Backpack, Crafting, Workbench และ Alchemy
-- Mira recruitment และ Poison Bow build
+- Mira recruitment, Poison Bow build และ Bleed Sword build จาก Wolf Fang + Sharpening Oil
+- Temperate Forest / Ashen Grove พร้อม enemy pool และสีแผนที่ต่างกัน
+- Ruined Wetlands พร้อม Mire Stalker, Bog Leech และเส้นทาง Blackwater
+- Wetlands Antidote build จาก Blackwater Moss + Venom Gland
+- Story campaign 3 chapters และ event หลายประเภทที่บันทึกข้าม save
+- Spider Nest / Ashen Hollow พร้อม Spider Matriarch หรือ Ash Wyrm ตาม seed
 - Sword Guard/Counter, Bow range rules และ Tactical combat
 - Mini Cave, การตัดสินใจกลับ/ไปต่อ และ Tactical boss combat
 - Relic ทั้งสามแบบพร้อม rule modifier
 - Ancient Compass เปิดเผย POI ที่ยังซ่อนอยู่
-- Permadeath, Victory Chronicle, Legacy และ Echo จากลูปก่อน
+- Permadeath, Victory Chronicle, Legacy และ Echo แบบสุ่มตาม rarity จากลูปก่อน
 - IndexedDB save พร้อม current/backup/death-lock recovery
-- UI แนวตั้ง, Journal, feedback ภาพและเสียง
+- UI แนวตั้ง, Journal, sprite art, combat effects และ feedback ภาพ/เสียง
+- Accessibility settings: ปิดเสียง, Reduced Motion, High Contrast และ Large Text พร้อมบันทึกค่าข้ามลูป
+- Keyboard exploration: Arrow keys หรือ WASD, Enter/Space ยืนยัน และ Escape ยกเลิก
+- Arcade-only Phaser vendor chunk และ WebP sprite assets สำหรับลด payload
 
 ## เอกสารหลัก
 
@@ -99,4 +107,4 @@ public/assets/
 
 ## สถานะ
 
-Vertical Slice ใช้งานได้ครบวงจรตามขอบเขตเอกสารแล้ว และผ่าน automated checks กับ mobile smoke test เบื้องต้น เกณฑ์เชิงคุณภาพของแต่ละ Gate ยังต้องยืนยันด้วย moderated playtest จากผู้เล่นจริง งานหลังจากนี้เป็น production expansion เช่น content เพิ่ม, sprite animation เต็มรูปแบบ, accessibility settings และ telemetry
+Vertical Slice ใช้งานได้ครบวงจรตามขอบเขตเอกสารแล้ว ผ่าน automated checks และ full-loop smoke test เบื้องต้น ระบบหลัง Vertical Slice รองรับแผนที่ใหม่ต่อแคมเปญ/ลูป, Echo ตาม rarity, sprite/FX ชุดแรก, keyboard controls และ accessibility settings พื้นฐาน งาน production expansion ที่เหลือประกอบด้วย content เพิ่ม, animation frame เต็มรูปแบบ, accessibility เพิ่มเติม และ telemetry

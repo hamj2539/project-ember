@@ -125,11 +125,15 @@ interface RelicDefinition {
 | `item.raw_meat` | raw food |
 | `item.herb` | alchemy resource |
 | `item.venom_gland` | poison build resource |
+| `item.wolf_fang` | bleed build resource |
 | `item.bandage` | healing consumable |
 | `item.arrow` | bow ammo |
 | `item.sword` | melee weapon |
 | `item.bow` | ranged weapon |
 | `item.poison_coating` | temporary weapon coating |
+| `item.sharpening_oil` | temporary sword coating |
+| `item.blackwater_moss` | wetlands antidote resource |
+| `item.mire_antidote` | combat poison cleanse |
 
 ### Recipes
 
@@ -143,6 +147,8 @@ interface RelicDefinition {
 | `recipe.workbench` | field |
 | `recipe.alchemy_station` | workbench |
 | `recipe.poison_coating` | alchemy + Mira |
+| `recipe.sharpening_oil` | workbench |
+| `recipe.mire_antidote` | alchemy + Mira |
 
 ### Enemies
 
@@ -151,6 +157,30 @@ interface RelicDefinition {
 | `enemy.wolf` | รักษาระยะก่อนถูกประชิด |
 | `enemy.spider` | จัดการ Poison และพื้นที่ |
 | `enemy.spider_matriarch` | หลบ cone telegraph หรือกำจัด summon ก่อน |
+
+### Expanded content
+
+| ID | Content |
+|---|---|
+| `biome.temperate_forest` | Wolf, Spider, green forest palette |
+| `biome.ashen_grove` | Boar, Ember Wraith, scorched palette |
+| `biome.ruined_wetlands` | Mire Stalker, Bog Leech, flooded palette |
+| `enemy.boar` | heavy adjacent charge |
+| `enemy.ember_wraith` | ash-poison pressure |
+| `enemy.mire_stalker` | heavy wetland melee pressure |
+| `enemy.bog_leech` | wetland poison pressure |
+| `cave.spider_nest` | venom loot and Spider Matriarch |
+| `cave.ashen_hollow` | survival loot and Ash Wyrm |
+| `enemy.ash_wyrm` | stronger flame telegraph without summons |
+| `poi.ash_shrine` | Ashen Grove melee-build reward event |
+| `poi.sunken_archive` | Wetlands antidote preparation event |
+
+The story campaign contains three chapters and discovery, companion,
+consequence, omen, and finale events. Viewed events are stored in `keyEvents`
+so they do not replay after saving.
+
+Biome hazard IDs: `rain`, `cold-night`, `ash-heat`, and `mire-fog`.
+Unsheltered hazards modify travel risk and may apply interval-based HP damage.
 
 ### Skills
 
@@ -241,4 +271,3 @@ Vertical Slice guarantees an Echo appears within the next two loops for testing;
   "tags": ["poison", "weapon_coating"]
 }
 ```
-

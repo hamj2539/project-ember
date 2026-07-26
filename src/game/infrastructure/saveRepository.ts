@@ -1,6 +1,7 @@
 import type { InventoryStack } from "../domain/inventory";
 import type { MiraState } from "../domain/mira";
 import type { SeededRandomState } from "./seededRandom";
+import type { RegionProgress } from "../domain/regionProgression";
 
 export const SAVE_DATABASE_NAME = "project-ember";
 export const SAVE_DATABASE_VERSION = 1;
@@ -17,6 +18,7 @@ export interface GameSaveData {
     unlockedMemoryIds?: string[];
     selectedMemoryId?: string | null;
     echoes?: LegacyEcho[];
+    campaignSeed?: string;
   };
   run: {
     runId: string;
@@ -35,6 +37,8 @@ export interface GameSaveData {
       random: SeededRandomState;
       gatheredResourceIds?: string[];
       defeatedThreatIds?: string[];
+      currentRegionIndex?: number;
+      regionProgress?: RegionProgress[];
     };
     mira: MiraState | null;
     campStorage?: InventoryStack[];
@@ -300,6 +304,23 @@ export function validateGameSaveData(value: unknown): GameSaveData {
         (!Array.isArray(save.run.world.defeatedThreatIds) ||
           !save.run.world.defeatedThreatIds.every(
             (id) => typeof id === "string",
+          ))) ||
+      (save.run.world.currentRegionIndex !== undefined &&
+        (!Number.isInteger(save.run.world.currentRegionIndex) ||
+          save.run.world.currentRegionIndex < 0 ||
+          save.run.world.currentRegionIndex > 2)) ||
+      (save.run.world.regionProgress !== undefined &&
+        (!Array.isArray(save.run.world.regionProgress) ||
+          !save.run.world.regionProgress.every(
+            (region) =>
+              typeof region === "object" &&
+              region !== null &&
+              typeof region.regionId === "string" &&
+              typeof region.seed === "string" &&
+              Array.isArray(region.gatheredResourceIds) &&
+              region.gatheredResourceIds.every((id) => typeof id === "string") &&
+              Array.isArray(region.defeatedThreatIds) &&
+              region.defeatedThreatIds.every((id) => typeof id === "string"),
           ))) ||
       (save.run.campStorage !== undefined &&
         !Array.isArray(save.run.campStorage)) ||

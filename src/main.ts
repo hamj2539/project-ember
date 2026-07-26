@@ -9,6 +9,12 @@ import { MemoryScene } from "./game/scenes/MemoryScene";
 import { MenuScene } from "./game/scenes/MenuScene";
 import { VictoryScene } from "./game/scenes/VictoryScene";
 import "./styles/main.css";
+import {
+  applyPreferencesToDocument,
+  loadPreferences,
+} from "./game/infrastructure/preferences";
+
+applyPreferencesToDocument(loadPreferences());
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,

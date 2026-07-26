@@ -4,6 +4,7 @@ import {
 } from "../constants";
 import {
   type GameClock,
+  type TimeAdvanceReason,
   type TimeAdvancedEvent,
 } from "./gameClock";
 
@@ -33,6 +34,25 @@ const NOURISHMENT_PER_GAME_MINUTE = 1 / 30;
 const GATHER_ACTIVITY_MULTIPLIER = 1.5;
 const CRITICAL_DAMAGE_INTERVAL_MINUTES = 10;
 const CRITICAL_DAMAGE_PER_INTERVAL = 2;
+
+export function projectedCriticalDamage(
+  state: Readonly<SurvivalState>,
+  minutes: number,
+  reason: TimeAdvanceReason,
+): number {
+  const multiplier =
+    reason === "gather" ? 1.5 : reason === "travel" ? 1.25 : 1;
+  const rate = NOURISHMENT_PER_GAME_MINUTE * multiplier;
+  const minutesUntilCritical =
+    state.nourishment > 0 ? state.nourishment / rate : 0;
+  const minutesAtCritical = Math.max(0, minutes - minutesUntilCritical);
+  return (
+    Math.floor(
+      (state.criticalMinutes + minutesAtCritical) /
+        CRITICAL_DAMAGE_INTERVAL_MINUTES,
+    ) * CRITICAL_DAMAGE_PER_INTERVAL
+  );
+}
 
 export function nourishmentStage(nourishment: number): NourishmentStage {
   if (nourishment <= 0) {
@@ -114,9 +134,33 @@ export class SurvivalController {
     return this.state.health - previous;
   }
 
+  applyDamage(amount: number): number {
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new Error("Survival damage must be positive");
+    }
+    const previous = { ...this.state };
+    this.state.health = Math.max(0, this.state.health - amount);
+    const applied = previous.health - this.state.health;
+    if (applied > 0) {
+      const event: SurvivalChangedEvent = {
+        type: "survival-changed",
+        previous,
+        current: { ...this.state },
+        stage: this.stage,
+      };
+      for (const listener of this.listeners) listener(event);
+    }
+    return applied;
+  }
+
   private onTimeAdvanced(event: TimeAdvancedEvent): void {
     const previous = { ...this.state };
-    const multiplier = event.reason === "gather" ? GATHER_ACTIVITY_MULTIPLIER : 1;
+    const multiplier =
+      event.reason === "gather"
+        ? GATHER_ACTIVITY_MULTIPLIER
+        : event.reason === "travel"
+          ? 1.25
+          : 1;
     const rate = NOURISHMENT_PER_GAME_MINUTE * multiplier;
     const minutesUntilCritical =
       this.state.nourishment > 0 ? this.state.nourishment / rate : 0;

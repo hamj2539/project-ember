@@ -9,6 +9,10 @@ import {
 } from "../infrastructure/saveRepository";
 
 interface VictorySceneData {
+  bossEnemyId?:
+    | "enemy.spider_matriarch"
+    | "enemy.ash_wyrm"
+    | "enemy.bog_colossus";
   combatResult: CombatResult;
   dungeonLoot: readonly ItemAmount[];
   relicIds: readonly string[];
@@ -16,6 +20,8 @@ interface VictorySceneData {
     arrows: number;
     bandages: number;
     poisonCoatings: number;
+    sharpeningOils: number;
+    antidotes: number;
   };
 }
 
@@ -89,17 +95,27 @@ export class VictoryScene extends Phaser.Scene {
       const loaded = await this.repository.load();
       if (loaded.state === null) throw new Error("Run save is missing");
       const summary = await this.victory.completeVictory(loaded.state, {
+        bossEnemyId: this.dataForVictory.bossEnemyId,
         remainingHealth: this.dataForVictory.combatResult.remainingHealth,
         loot: this.dataForVictory.dungeonLoot,
         relicIds: this.dataForVictory.relicIds,
         spent: this.dataForVictory.combatInventorySpent,
       });
+      const defeatedBoss =
+        this.dataForVictory.bossEnemyId === "enemy.ash_wyrm"
+          ? "Ash Wyrm"
+          : this.dataForVictory.bossEnemyId === "enemy.bog_colossus"
+            ? "Bog Colossus"
+            : "Spider Matriarch";
       this.body?.setText(
         [
-          `LOOP ${summary.loopNumber} • Spider Matriarch ถูกโค่น`,
+          `LOOP ${summary.loopNumber} • ${defeatedBoss} ถูกโค่น`,
           `BUILD: ${summary.buildTags.join(" + ") || "ไม่ระบุ"}`,
           `MIRA: ${summary.miraRecruited ? "ร่วมเดินทาง" : "ไม่ได้รับเข้าร่วม"}`,
           `เวลาในลูป: ${summary.gameMinutes} นาที`,
+          "",
+          summary.campaignEnding.title,
+          summary.campaignEnding.text,
           "",
           "LOOT ที่นำกลับ",
           ...(summary.loot.length > 0

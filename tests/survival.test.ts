@@ -3,6 +3,7 @@ import { GameClock } from "../src/game/domain/gameClock";
 import {
   SurvivalController,
   nourishmentStage,
+  projectedCriticalDamage,
 } from "../src/game/domain/survival";
 
 describe("nourishment thresholds", () => {
@@ -16,6 +17,42 @@ describe("nourishment thresholds", () => {
     [0, "critical"],
   ] as const)("maps %s nourishment to %s", (value, expected) => {
     expect(nourishmentStage(value)).toBe(expected);
+  });
+});
+
+describe("direct survival damage", () => {
+  it("applies bounded biome hazard damage", () => {
+    const survival = new SurvivalController(new GameClock(), {
+      health: 3,
+    });
+    expect(survival.applyDamage(5)).toBe(3);
+    expect(survival.snapshot.health).toBe(0);
+  });
+});
+
+describe("survival damage projection", () => {
+  it("projects accumulated Critical damage without mutating state", () => {
+    const state = {
+      health: 5,
+      nourishment: 0,
+      criticalMinutes: 5,
+    };
+    expect(projectedCriticalDamage(state, 15, "regional-event")).toBe(4);
+    expect(state).toEqual({
+      health: 5,
+      nourishment: 0,
+      criticalMinutes: 5,
+    });
+  });
+
+  it("uses the higher travel nourishment drain in projections", () => {
+    const state = {
+      health: 100,
+      nourishment: 1,
+      criticalMinutes: 0,
+    };
+    expect(projectedCriticalDamage(state, 34, "travel")).toBe(2);
+    expect(projectedCriticalDamage(state, 34, "regional-event")).toBe(0);
   });
 });
 

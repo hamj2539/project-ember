@@ -2,6 +2,231 @@
 
 ทำตามลำดับ Gate ห้ามเริ่มงานหลัง Gate จนกว่า Gate ปัจจุบันผ่าน
 
+## v0.5 — Multi-Region Expansion
+
+### REGION-001 — Route and travel
+
+- Route: Temperate Forest → Ashen Grove → Ruined Wetlands → Cave/Boss
+- Region exit replaces the cave entrance in non-final regions
+- Travel is saved before the next map is entered
+
+### REGION-002 — Isolated procedural state
+
+- Each region derives its own deterministic seed from the run seed
+- Gathered resources and defeated threats persist per region
+- Reload restores the current region, map, player position and progress
+
+### REGION-003 — Route consequences
+
+- Cave and boss selection can read visited regions and story events
+- Chronicle records the completed route
+- Implemented: Wraith trail → Ashen Hollow + Bandage
+- Implemented: Mira + Poison → Spider Nest + Arrows
+- Implemented: Bleed trail → Ashen Hollow + Herb
+
+### Gate G
+
+Travel through all three regions, reload in each, then complete Cave/Boss
+without restoring resources or enemies from another region.
+
+### REGION-004 — Ruined Wetlands
+
+- Third biome with isolated seed/state and flooded palette
+- Mire Stalker: heavy melee pressure
+- Bog Leech: poison pressure
+- Wetland encounters alter Cave route rewards and Story events
+
+### REGION-005 — Travel risk and supply
+
+- Region exits preview travel time and Low/High/Extreme risk
+- Warnings read HP, Nourishment, Berry and Bandage supply
+- Travel advances game time with increased nourishment pressure
+- Immediately lethal supply states cannot travel
+- Chronicle key events record route leg and risk level
+
+### REGION-006 — Wetlands Antidote build
+
+- Blackwater Moss replaces Herb nodes in Ruined Wetlands
+- Mira/Alchemy recipe combines Moss and Venom Gland
+- Mire Antidote clears all Poison, heals 5 HP and costs 1 AP
+- Combat reconciliation removes only Antidotes actually consumed
+- Crafting records the `antidote` build tag
+
+### REGION-007 — Route Journal
+
+- Journal marks completed/current/upcoming regions
+- Shows gathered-resource and defeated-threat counts per region
+- Shows persisted travel-risk history
+- Forecasts Cave path from current build and story consequences
+- Objective text follows the current region and accepts all viable builds
+
+### REGION-008 — Regional POIs
+
+- Temperate Forest: Mira event
+- Ashen Grove: Ash Shrine with Wolf Fang/Stone reward
+- Ruined Wetlands: Sunken Archive with Moss/Bandage reward
+- POI rewards are capacity-safe and cannot be claimed twice after reload
+
+### REGION-009 — Biome hazards
+
+- Temperate Forest retains rain/cold Exposure
+- Ashen Grove adds severe midday Ash Heat
+- Ruined Wetlands adds persistent Mire Fog/Miasma
+- Hazards affect travel risk and timed survival damage
+- Campfire shelter prevents biome hazard damage
+- First survived hazard is recorded in run events
+
+### REGION-010 — Region objectives and exit gates
+
+- Gather at least three resource nodes per region
+- Defeat at least one regional threat
+- Resolve Mira, Ash Shrine or Sunken Archive for the current region
+- Exit/Cave remains locked and explains incomplete objectives
+- Journal shows a live objective checklist
+
+### REGION-011 — Travel route choice
+
+- Direct Route uses base time and accepts full hazard/supply risk
+- Safe Trail spends Berry ×1 and 30 extra minutes to reduce risk one tier
+- Unavailable choices explain missing supply
+- Chronicle records selected route and final risk
+- Failed travel saves roll back Berry, time, survival and region progress
+
+### REGION-012 — Regional event choices
+
+- Ash Shrine offers Honor the Fallen or Claim the Ember
+- Sunken Archive offers Cure Notes or Salvage Supplies
+- Each choice previews its reward before confirmation
+- The selected outcome is saved in Chronicle events and cannot be claimed twice
+
+### REGION-013 — Choice consequences
+
+- Regional POI choices override the generic seeded Cave forecast
+- Cure Notes grant a Spider Nest Antidote preparation
+- Salvaged Supplies grant extra cave ammunition
+- Ash Shrine choices lead to different Ashen Hollow entry rewards
+
+### REGION-014 — Drowned Vault
+
+- Wetlands choices open a third Cave variant
+- Drowned Vault has its own five-room route and descriptions
+- Leech Channel rewards Blackwater Moss
+- Drowned Apothecary rewards Mire Antidote and Bandage
+
+### REGION-015 — Bog Colossus
+
+- Drowned Vault ends with a unique 88 HP boss
+- Miasma Slam is telegraphed one full turn before impact
+- Guard reduces the incoming slam damage
+- Victory and defeat record the correct boss outcome in Chronicle
+
+### REGION-016 — Boss telegraph identity
+
+- Spider Matriarch warns with Venom Cone
+- Ash Wyrm warns with Flame Cone
+- Bog Colossus warns with Miasma Slam
+- Telegraph tiles use distinct poison, flame and miasma colors
+
+### STORY-001 — Branching regional finale
+
+- Regional POI choices unlock four chapter-two story events
+- Victory resolves one of five campaign endings
+- The ending appears on the Victory summary
+- Chronicle records the selected ending for future loops
+
+### STORY-002 — Ending echoes
+
+- A new loop opens with an event based on the previous ending
+- All five campaign endings have a distinct follow-up
+- Journal shows the most recent campaign ending
+- Unknown or old Chronicle events fail safely to no ending
+
+### STORY-003 — Legacy ending boons
+
+- Each previous ending grants one small starting boon
+- Boons complement Starting Memory without completing a build
+- The Memory screen previews the active ending boon
+- A boon can only be claimed while creating its new run
+
+### BALANCE-001 — Boss readiness
+
+- Cave threshold names the current boss countermeasure
+- Spider and Bog routes check Mire Antidote supply
+- Ash Wyrm checks the stronger Bandage ×2 preparation
+- Cave loot is included in the live readiness calculation
+
+### BALANCE-002 — Boss status pressure
+
+- Venom Cone applies two Poison stacks when it hits
+- Miasma Slam applies two Poison stacks when it hits
+- Flame Cone remains direct damage without Poison
+- Mire Antidote clears the boss-applied Poison on the next player turn
+
+### CONTENT-001 — Cave relic identity
+
+- Spider Nest awards Venomous Heart
+- Ashen Hollow awards Ember Keeper
+- Drowned Vault awards Ancient Compass
+- Duplicate relics are not awarded twice
+
+### CONTENT-002 — Cave narrative identity
+
+- Encounter buttons name Spider Brood, Wraith Gallery or Leech Channel
+- Entry and loot messages match the selected Cave
+- Boss gate names the actual guardian
+- Victory and defeat messages name the actual guardian
+
+### CONTENT-003 — Seeded travel encounters
+
+- Direct Route can find supplies, a shortcut or rough ground
+- Safe Trail excludes rough-ground delay events
+- Encounters are deterministic for run seed, route leg and choice
+- Failed travel saves restore the complete pre-travel inventory
+
+### BALANCE-003 — Regional choice costs
+
+- Event choices preview HP and time costs before confirmation
+- Claim the Ember trades 8 HP for its rare reward
+- Archive choices trade different amounts of time for preparation
+- Choices that would spend lethal HP are disabled
+
+### BALANCE-004 — Event lethality preview
+
+- Event choices project Critical nourishment damage
+- Event choices project the active biome hazard damage
+- Projected damage is shown before confirmation
+- Choices that would be lethal after time passes are disabled
+
+### BALANCE-005 — Travel lethality preview
+
+- Direct and Safe choices preview their seeded encounter
+- Total travel time includes shortcut or rough-ground modifiers
+- Critical and destination-time hazard damage are projected
+- Routes projected to reduce HP to zero are disabled
+
+### QA-001 — Gate G automated regression
+
+- Save and reload all three regions in route order
+- Assert gathered resources and defeated threats remain region-isolated
+- Assert saved data is detached from unsaved runtime mutation
+- Verify Wetlands choice through Drowned Vault, Bog Colossus and ending
+
+### TECH-001 — Phaser bundle budget
+
+- Continue using the Arcade-only Phaser distribution
+- Keep Phaser isolated in a browser-cacheable vendor chunk
+- Set a 1.3 MB warning budget above the measured 1.27 MB baseline
+- Preserve the default warning for unexpected vendor growth
+
+### QA-002 — Portrait shell contract
+
+- Preserve the logical 9:16 canvas on tall mobile viewports
+- Size from the limiting width or height without stretching
+- Respect safe-area padding when calculating available width
+- Keep all primary Phaser actions at least 48 logical pixels
+
+---
+
 ## Definition of Done สำหรับทุก Task
 
 - TypeScript strict compile ผ่าน
@@ -387,4 +612,3 @@ Mira + cave loot can pivot the run into Poison Bow.
 ### Gate F — Vertical Slice complete
 
 ผู้เล่นสมัครใจเริ่มลูปใหม่และอยากตามหา Echo หลังตาย
-

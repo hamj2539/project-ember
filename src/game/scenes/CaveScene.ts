@@ -3,17 +3,25 @@ import { GAME_HEIGHT, GAME_WIDTH } from "../constants";
 import { itemRegistry } from "../data/itemRegistry";
 import {
   MiniCaveController,
+  caveVariantForSeed,
+  relicForCaveVariant,
+  type CaveVariantId,
   type DungeonActionResult,
   type DungeonSupply,
 } from "../domain/dungeon";
 import { Inventory, type InventoryStack } from "../domain/inventory";
 import type { WeaponId } from "../domain/combat";
+import { relicById } from "../domain/relics";
 
 interface CaveSceneData {
   inventory?: readonly InventoryStack[];
   supply?: DungeonSupply;
   equippedWeaponId?: WeaponId;
   relicIds?: readonly string[];
+  caveSeed?: string;
+  caveVariantId?: CaveVariantId;
+  routeEntryReward?: readonly import("../domain/inventory").ItemAmount[];
+  routeReason?: string;
 }
 
 export class CaveScene extends Phaser.Scene {
@@ -24,9 +32,11 @@ export class CaveScene extends Phaser.Scene {
     nourishment: 100,
     arrows: 0,
     bandages: 0,
+    antidotes: 0,
   };
   private equippedWeaponId: WeaponId = "item.sword";
   private relicIds: string[] = [];
+  private routeReason = "seeded-trail";
   private titleLabel?: Phaser.GameObjects.Text;
   private descriptionLabel?: Phaser.GameObjects.Text;
   private summaryLabel?: Phaser.GameObjects.Text;
@@ -44,25 +54,44 @@ export class CaveScene extends Phaser.Scene {
     for (const stack of data.inventory ?? []) {
       this.inventory.add(stack.itemId, stack.amount);
     }
-    this.cave = new MiniCaveController(this.inventory);
+    this.cave = new MiniCaveController(
+      this.inventory,
+      data.caveVariantId ?? caveVariantForSeed(data.caveSeed ?? "default-cave"),
+      data.routeEntryReward ?? [],
+    );
     this.supply = data.supply ?? this.supply;
     this.equippedWeaponId = data.equippedWeaponId ?? "item.sword";
     this.relicIds = [...(data.relicIds ?? [])];
+    this.routeReason = data.routeReason ?? "seeded-trail";
   }
 
   create(): void {
     this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x121414);
-    this.add.text(24, 28, "MINI CAVE", {
+    this.add.text(
+      24,
+      28,
+      this.cave.variantId === "cave.ashen_hollow"
+        ? "ASHEN HOLLOW"
+        : this.cave.variantId === "cave.drowned_vault"
+          ? "DROWNED VAULT"
+          : "SPIDER NEST",
+      {
       color: "#e8d9ac",
       fontFamily: "system-ui, sans-serif",
       fontSize: "28px",
       fontStyle: "bold",
-    });
-    this.add.text(24, 68, "เสี่ยงไปต่อ หรือกลับพร้อมสิ่งที่มี", {
+      },
+    );
+    this.add.text(
+      24,
+      68,
+      `PATH: ${this.routeReason.replaceAll("-", " ").toUpperCase()} • เสี่ยงไปต่อ หรือกลับ`,
+      {
       color: "#98aaa1",
       fontFamily: "system-ui, sans-serif",
       fontSize: "17px",
-    });
+      },
+    );
 
     for (let index = 0; index < 5; index += 1) {
       this.add
@@ -134,7 +163,7 @@ export class CaveScene extends Phaser.Scene {
       this.primaryLabel?.setText("เข้าไปในถ้ำ");
       this.primaryAction = () => this.handle(this.cave.advance());
     } else if (room.type === "spider") {
-      this.primaryLabel?.setText("สู้กับ SPIDER");
+      this.primaryLabel?.setText(`ฝ่า ${this.cave.encounterName.toUpperCase()}`);
       this.primaryAction = () => this.handle(this.cave.advance());
     } else if (room.type === "optional-reward") {
       this.primaryLabel?.setText("เสี่ยงเอาของ");
@@ -142,9 +171,14 @@ export class CaveScene extends Phaser.Scene {
       this.secondaryLabel?.setText("ข้ามไป");
       this.secondaryAction = () => this.handle(this.cave.advance());
     } else if (room.type === "threshold") {
-      const risk = this.cave.riskSummary(this.supply);
+      const risk = this.cave.riskSummary({
+        ...this.supply,
+        arrows: this.inventory.quantity("item.arrow"),
+        bandages: this.inventory.quantity("item.bandage"),
+        antidotes: this.inventory.quantity("item.mire_antidote"),
+      });
       this.summaryLabel?.setText(
-        `RISK: ${risk.risk.toUpperCase()}\n${risk.headline}\n${
+        `RISK: ${risk.risk.toUpperCase()}\n${risk.headline}\nCOUNTER: ${risk.countermeasure}\n${
           risk.warnings.join(" • ") || "Supply พร้อม"
         }\nLoot: ${risk.currentLoot.map((item) => `${item.itemId.replace("item.", "")} ×${item.amount}`).join(", ")}`,
       );
@@ -158,6 +192,7 @@ export class CaveScene extends Phaser.Scene {
             health: this.supply.health,
             equippedWeaponId: this.equippedWeaponId,
             relicIds: this.relicIds,
+            bossEnemyId: risk.bossEnemyId,
           });
         }
       };
@@ -180,13 +215,15 @@ export class CaveScene extends Phaser.Scene {
 
   private takeOptionalReward(): void {
     const result = this.cave.takeOptionalReward();
+    const caveRelicId = relicForCaveVariant(this.cave.variantId);
     if (
       result.ok &&
-      !this.relicIds.includes("relic.venomous_heart")
+      !this.relicIds.includes(caveRelicId)
     ) {
-      this.relicIds.push("relic.venomous_heart");
+      this.relicIds.push(caveRelicId);
+      const relic = relicById(caveRelicId);
       this.renderRoom(
-        `${result.message}\nพบ Venomous Heart • Poison สูงสุด 5 ชั้น แต่ Bandage ฟื้นน้อยลง`,
+        `${result.message}\nพบ ${relic.name} • ${relic.description}`,
       );
       return;
     }

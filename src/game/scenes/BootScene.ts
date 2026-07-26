@@ -11,6 +11,26 @@ export class BootScene extends Phaser.Scene {
 
   preload(): void {
     this.load.image("forest-backdrop", "/assets/forest-backdrop.png");
+    for (const sprite of [
+      "survivor",
+      "wolf",
+      "spider",
+      "matriarch",
+      "tree",
+      "stone",
+      "berry",
+      "herb",
+      "camp",
+      "cave",
+      "mira",
+      "echo",
+      "poison-fx",
+      "relic-fx",
+      "slash-fx",
+      "arrow-impact-fx",
+    ]) {
+      this.load.image(sprite, `/assets/sprites/${sprite}.webp`);
+    }
   }
 
   create(): void {
